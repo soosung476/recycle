@@ -1,8 +1,9 @@
-"""결과 파일 수준 검사(스토리 ⑥-1 AC-3, R-2 multipart 입력값).
+"""결과 파일 수준 검사(스토리 ⑥-1 AC-3, R-2 multipart 입력값, ⑥-2 AC-9 `FILE_TOO_LARGE`).
 
 실패하면 400과 `field: file`이고 아무것도 저장하지 않는다(묶음·업로드 행 수 그대로).
 """
 
+import json
 from typing import Any
 
 import pytest
@@ -11,6 +12,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.members.constants import RoleCode
+from app.results import repository as results_repository
+from app.results.constants import UPLOAD_STATEMENT_OVERHEAD
 from app.results.router import upload_rate_limit_enabled
 from tests.auth_support import Tokens
 from tests.permission_support import call, login_as
@@ -275,3 +278,43 @@ def test_pin_name_is_trimmed_and_path_is_dropped_from_file_name(
     view = created(response)["files"]["bin_latest"]
     assert view["pin_name"] == "latest_pin"
     assert view["file_name"] == "bin_latest.csv"
+
+
+# ---- 스토리 ⑥-2 R-8(c): DB max_allowed_packet을 넘는 파일 ----
+
+
+def test_max_allowed_packet_is_read_from_db(db_session: Session) -> None:
+    value = results_repository.max_allowed_packet(db_session)
+
+    assert value >= 1024  # MariaDB 최솟값 1KiB(기본 16MiB)
+
+
+def test_file_larger_than_max_allowed_packet_is_file_too_large(
+    client: TestClient, db_session: Session, root: Tokens, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = LATEST_XLSX.read_bytes()
+    monkeypatch.setattr(results_repository, "max_allowed_packet", lambda db: len(content) - 1)
+
+    body = _rejected(client, db_session, root, content, "bin_latest.xlsx")
+
+    assert (body["code"], body["field"]) == ("FILE_TOO_LARGE", "file")
+    assert "max_allowed_packet" in body["message"]
+    assert f"{len(content):,}바이트" in body["message"]
+
+
+def test_statement_size_counts_hex_encoded_content_twice(
+    client: TestClient, db_session: Session, root: Tokens, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # PyMySQL은 파일 내용을 16진 문자열로 보내므로 파일 크기의 2배 + 미리보기·여유분이 필요하다.
+    content = LATEST_CSV.read_bytes()
+    preview = created(upload(client, root, content, "bin_latest.csv", "bin_latest"))
+    preview_json = json.dumps(preview["files"]["bin_latest"]["preview_rows"], ensure_ascii=False)
+    needed = 2 * len(content) + 2 * len(preview_json.encode("utf-8")) + UPLOAD_STATEMENT_OVERHEAD
+    assert needed > len(content) * 2
+
+    monkeypatch.setattr(results_repository, "max_allowed_packet", lambda db: needed - 1)
+    body = _rejected(client, db_session, root, content, "bin_latest.csv")
+    assert body["code"] == "FILE_TOO_LARGE"
+
+    monkeypatch.setattr(results_repository, "max_allowed_packet", lambda db: needed)
+    created(upload(client, root, content, "bin_latest.csv", "bin_latest"))

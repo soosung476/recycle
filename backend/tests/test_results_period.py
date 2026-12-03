@@ -1,4 +1,5 @@
-"""기준 기간 읽기와 묶음 기간 대조(스토리 ⑥-1 AC-4, 명세 7.3절 '업로드 한 건에 기준 기간 하나').
+"""기준 기간 읽기와 묶음 기간 대조(스토리 ⑥-1 AC-4·⑥-2 AC-9, 명세 7.3절 '업로드 한 건에 기준 기간
+하나').
 
 기간 오류는 400 `INVALID_PERIOD`와 처음 문제 행의 `row`(헤더를 1행으로 센 행 번호)·`field`이고
 아무것도 저장하지 않는다.
@@ -148,6 +149,32 @@ def test_period_not_starting_on_the_hour_is_rejected_on_period_start(
 
     assert (body["row"], body["field"]) == (2, "period_start")
     assert "정시" in body["message"]
+
+
+def test_first_row_off_the_hour_is_reported_on_row_2_even_if_other_rows_differ(
+    client: TestClient, db_session: Session, root: Tokens
+) -> None:
+    # 스토리 ⑥-2 R-8(a): 첫 데이터 행의 기간 자체를 다른 행과 비교하기 전에 검사한다.
+    rows = read_csv(LATEST_CSV)
+    set_cell(rows, 2, "period_start", "2026-11-28 00:30:00")
+    set_cell(rows, 2, "period_end", "2026-11-28 12:30:00")
+
+    body = _period_error(client, db_session, root, rows)
+
+    assert (body["row"], body["field"]) == (2, "period_start")
+    assert "정시" in body["message"]
+
+
+def test_first_row_wrong_length_is_reported_on_row_2_period_end(
+    client: TestClient, db_session: Session, root: Tokens
+) -> None:
+    rows = read_csv(LATEST_CSV)
+    set_cell(rows, 2, "period_end", "2026-11-28 06:00:00")
+
+    body = _period_error(client, db_session, root, rows)
+
+    assert (body["row"], body["field"]) == (2, "period_end")
+    assert "12시간" in body["message"]
 
 
 def test_xlsx_numeric_period_cell_is_invalid_period(

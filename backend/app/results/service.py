@@ -6,14 +6,20 @@
    `BATCH_NOT_FOUND`), 없으면 요청 횟수 제한(설정이 켜져 있으면 같은 IP의 새 묶음은 60초에 1번,
    넘으면 429 `RATE_LIMITED`와 `Retry-After`)
 3. 파일 읽기·헤더(400, field file) -> 기준 기간(400 `INVALID_PERIOD`, row·field) -> 묶음 기간과
-   대조(400 `PERIOD_MISMATCH`, row·field) -> 전체 행 검사(오류가 있어도 `valid: false`로 저장)
+   대조(400 `PERIOD_MISMATCH`, row·field) -> 전체 행 검사(오류가 있어도 `valid: false`로 저장) ->
+   저장 문장 크기가 DB `max_allowed_packet`을 넘으면 400 `FILE_TOO_LARGE`(field file). 크기 상한
+   자체는 두지 않는다(L1). PyMySQL은 파일 내용을 16진 문자열로 보내므로 내용은 2배로 센다.
 4. 한 트랜잭션으로 저장: 묶음을 잠그고(새 묶음이면 같은 IP 범위를 잠그고) 2의 조건을 다시 확인한
    뒤 업로드·행 오류·이력을 쓴다. 같은 칸에 이미 파일이 있으면 이전 업로드를 `REPLACED`로 바꾸고
    파일 내용을 즉시 지운다(기록은 남김).
 
 묶음은 관리자별이고 결과 종류별 칸이 하나씩 있다. 두 칸이 모두 차 있고 둘 다 유효하면 `ready`다
-(반영은 다음 스토리). 만료 시각이 지난 묶음은 주기 작업이 돌기 전에도 업로드·조회·취소에서 404다.
-취소·만료하면 묶음의 파일 내용을 모두 지운다. 묶음 생성·파일 추가·교체·취소·만료는 이력에 남긴다.
+(반영은 `app.results.apply`). 만료 시각이 지난 묶음은 주기 작업이 돌기 전에도 업로드·조회·취소에서
+404다(취소·반영·superseded된 묶음도 만료 시각이 지나면 조회 404). 취소·만료하면 묶음의 파일 내용을
+모두 지운다. 묶음 생성·파일 추가·교체·취소·만료는 이력에 남긴다.
+
+묶음 보기의 파일 칸에는 `same_as_active`가 있다: 유효한 업로드이고 그 기간·종류의 현재 업로드가
+있으면 정규화 내용 지문이 같은지(반영하면 집계 행을 재사용하는지), 아니면 null.
 """
 
 import csv
@@ -47,6 +53,7 @@ from app.results.constants import (
     FILE_NAME_MAX,
     RATE_LIMIT_WINDOW,
     RESULT_TYPE_ORDER,
+    UPLOAD_STATEMENT_OVERHEAD,
     BatchAction,
     BatchStatus,
     FileFormat,
@@ -91,10 +98,16 @@ def _is_open(batch: ResultBatch | None, owner_id: uuid.UUID, now: datetime) -> b
 
 
 def _is_visible(batch: ResultBatch | None, owner_id: uuid.UUID, now: datetime) -> bool:
-    """조회할 수 있는 묶음: 본인의 만료 전 대기 묶음 또는 취소한 묶음(만료된 묶음은 404)."""
-    if batch is None or batch.owner_member_id != owner_id:
-        return False
-    return _is_open(batch, owner_id, now) or batch.status == BatchStatus.CANCELLED.value
+    """조회할 수 있는 묶음: 본인의 만료 시각 전 묶음(대기·취소·반영·superseded).
+
+    만료 시각이 지나면 상태와 관계없이 404다(만료 작업이 `EXPIRED`로 바꾸기 전에도).
+    """
+    return (
+        batch is not None
+        and batch.owner_member_id == owner_id
+        and batch.status != BatchStatus.EXPIRED.value
+        and batch.expires_at > now
+    )
 
 
 def _batch_not_found() -> NotFoundError:
@@ -137,7 +150,16 @@ def _ensure_rate(db: Session, ip_hash: str, now: datetime, *, lock: bool) -> Non
 # ---- 묶음 보기 ----
 
 
-def _upload_view(db: Session, upload: ResultUpload) -> ResultUploadView:
+def _same_as_active(upload: ResultUpload, active_fingerprint: str | None) -> bool | None:
+    """유효한 업로드이고 그 기간·종류의 현재 업로드가 있으면 지문 비교 결과, 아니면 None."""
+    if not upload.is_valid or upload.normalized_sha256 is None or active_fingerprint is None:
+        return None
+    return upload.normalized_sha256 == active_fingerprint
+
+
+def _upload_view(
+    db: Session, upload: ResultUpload, active_fingerprint: str | None
+) -> ResultUploadView:
     errors = repository.upload_errors(db, upload.id, ERRORS_SHOWN)
     return ResultUploadView(
         upload_id=upload.id,
@@ -157,12 +179,17 @@ def _upload_view(db: Session, upload: ResultUpload) -> ResultUploadView:
             for error in errors
         ],
         preview_rows=json.loads(upload.preview_json),
+        same_as_active=_same_as_active(upload, active_fingerprint),
     )
 
 
 def batch_view(db: Session, batch: ResultBatch) -> ResultBatchView:
     uploads = repository.slot_uploads(db, batch.id)
-    views = {result_type: _upload_view(db, upload) for result_type, upload in uploads.items()}
+    active = repository.active_fingerprints(db, batch.period_start)
+    views = {
+        result_type: _upload_view(db, upload, active.get(result_type))
+        for result_type, upload in uploads.items()
+    }
     ready = (
         batch.status == BatchStatus.PENDING.value
         and len(uploads) == len(RESULT_TYPE_ORDER)
@@ -230,6 +257,7 @@ def _new_upload(
     file_format: FileFormat,
     exported_at: datetime | None,
     result: ValidationResult,
+    preview_json: str,
     now: datetime,
 ) -> ResultUpload:
     return ResultUpload(
@@ -251,8 +279,26 @@ def _new_upload(
         error_count=len(result.errors),
         is_valid=not result.errors,
         status=UploadStatus.PENDING.value,
-        preview_json=json.dumps(result.preview, ensure_ascii=False),
+        preview_json=preview_json,
     )
+
+
+def _ensure_storable(db: Session, content: bytes, preview_json: str) -> None:
+    """업로드 저장 문장이 DB `max_allowed_packet`을 넘으면 400 `FILE_TOO_LARGE`(field file).
+
+    PyMySQL은 바이트 값을 16진 문자열로 보내므로 파일 내용은 2배, 미리보기 JSON도 이스케이프로 늘 수
+    있어 2배로 세고, 나머지 열과 SQL 문의 여유분을 더한다.
+    """
+    needed = 2 * len(content) + 2 * len(preview_json.encode("utf-8")) + UPLOAD_STATEMENT_OVERHEAD
+    limit = repository.max_allowed_packet(db)
+    if needed > limit:
+        raise BadRequestError(
+            f"파일이 너무 커서 DB에 저장할 수 없습니다(파일 {len(content):,}바이트, 저장 문장 약 "
+            f"{needed:,}바이트 > DB max_allowed_packet {limit:,}바이트). "
+            "MariaDB max_allowed_packet을 늘린 뒤 다시 올리세요(readMe 참고).",
+            code=ErrorCode.FILE_TOO_LARGE,
+            field=FILE_FIELD,
+        )
 
 
 def upload_result(
@@ -285,6 +331,8 @@ def upload_result(
         result = validate_result(request.result_type, sheet.rows, repository.bin_zones(db))
         if batch is not None:
             _ensure_same_period(batch, result.period)
+        preview_json = json.dumps(result.preview, ensure_ascii=False)
+        _ensure_storable(db, request.content, preview_json)
         # 조회 트랜잭션을 끝낸다: 저장 트랜잭션은 잠금 조회로 시작해야 한다(스냅숏 충돌 방지).
         db.rollback()
 
@@ -323,7 +371,15 @@ def upload_result(
                 )
                 previous = None
             upload = _new_upload(
-                target, member_id, request, file_name, file_format, sheet.exported_at, result, now
+                target,
+                member_id,
+                request,
+                file_name,
+                file_format,
+                sheet.exported_at,
+                result,
+                preview_json,
+                now,
             )
             db.add(upload)
             db.flush()
@@ -363,7 +419,7 @@ def upload_result(
 def cancel_batch(
     db: Session, member: Member, batch_id: uuid.UUID, now: datetime
 ) -> ResultBatchView:
-    """본인의 대기 묶음을 취소하고 파일 내용을 모두 지운다. 취소·만료된 묶음은 404."""
+    """본인의 대기 묶음을 취소하고 파일 내용을 모두 지운다. 대기 중이 아니거나 만료된 묶음은 404."""
     member_id = member.id
     # 인증·권한 조회 트랜잭션을 끝내고 잠금 조회로 새 트랜잭션을 시작한다(스냅숏 충돌 방지).
     db.rollback()

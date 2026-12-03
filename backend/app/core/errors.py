@@ -73,6 +73,9 @@ class ErrorCode(StrEnum):
     PERIOD_MISMATCH = "PERIOD_MISMATCH"
     BATCH_NOT_FOUND = "BATCH_NOT_FOUND"
     RATE_LIMITED = "RATE_LIMITED"
+    # 결과 묶음 반영(스토리 ⑥-2)
+    BATCH_NOT_READY = "BATCH_NOT_READY"
+    FILE_TOO_LARGE = "FILE_TOO_LARGE"
 
 
 @dataclass(frozen=True)
@@ -155,6 +158,19 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
     ErrorCode.BATCH_NOT_FOUND: ErrorSpec(404, "업로드 묶음을 찾을 수 없습니다."),
     # 같은 IP에서 새 묶음을 만드는 업로드는 60초에 1번(B7·T4). `Retry-After` 헤더를 붙인다.
     ErrorCode.RATE_LIMITED: ErrorSpec(429, "업로드 요청이 너무 잦습니다. 잠시 후 다시 시도하세요."),
+    # 반영 요청 때 두 칸이 모두 차 있고 유효하지 않거나, 서버가 저장된 두 파일을 다시 검사해
+    # 오류가 생김(예: 그사이 master가 바뀜). 메시지에 빈 칸·오류가 있는 결과 종류를 쓴다.
+    # 아무것도 바꾸지 않는다.
+    ErrorCode.BATCH_NOT_READY: ErrorSpec(
+        400, "묶음을 반영할 수 없습니다. 두 결과 파일을 모두 올리고 오류를 고친 뒤 다시 반영하세요."
+    ),
+    # 파일 크기 상한은 없지만(L1) DB `max_allowed_packet`보다 큰 저장 문장은 보낼 수 없다
+    # (`field: file`, 아무것도 저장하지 않음).
+    ErrorCode.FILE_TOO_LARGE: ErrorSpec(
+        400,
+        "파일이 너무 커서 DB에 저장할 수 없습니다. 관리자에게 MariaDB max_allowed_packet을 "
+        "늘리도록 요청하세요.",
+    ),
 }
 
 

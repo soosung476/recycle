@@ -1,4 +1,5 @@
-"""결과 업로드 테스트 공통 도구: 실제 SYNCBOX 결과·master 경로, 업로드 호출, 변형 파일, DB 조회.
+"""결과 업로드·반영 테스트 공통 도구: 실제 SYNCBOX 결과·master 경로, 업로드·반영 호출, 변형 파일,
+DB 조회.
 
 `재활용_수거_우선순위/` 아래 파일은 읽기만 한다. 변형 파일은 메모리(바이트)나 `tmp_path`에 만든다.
 """
@@ -17,7 +18,15 @@ from sqlalchemy.orm import Session
 
 from app.core.config import BACKEND_DIR
 from app.raw_data.constants import RawKind
-from app.results.models import ResultBatch, ResultBatchHistory, ResultUpload, ResultUploadError
+from app.results.models import (
+    ResultActivePeriod,
+    ResultBatch,
+    ResultBatchHistory,
+    ResultBinHourly,
+    ResultBinLatest,
+    ResultUpload,
+    ResultUploadError,
+)
 from tests.auth_support import Tokens
 from tests.permission_support import call
 from tests.raw_data_support import load
@@ -31,6 +40,11 @@ MASTER_LOADED_AT = datetime(2026, 12, 1, 9, 0, 0)
 RESULTS = "/api/v1/admin/results"
 UPLOADS = f"{RESULTS}/uploads"
 BATCHES = f"{RESULTS}/batches"
+ACTIVE = f"{RESULTS}/active"
+LATEST_SEARCH = f"{RESULTS}/bin-latest/search"
+HOURLY_SEARCH = f"{RESULTS}/bin-hourly/search"
+DAY28_START = datetime(2026, 11, 28, 0, 0, 0)
+DAY29_START = datetime(2026, 11, 29, 0, 0, 0)
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -45,6 +59,10 @@ def batch_url(batch_id: str) -> str:
 
 def errors_csv_url(upload_id: str) -> str:
     return f"{UPLOADS}/{upload_id}/errors.csv"
+
+
+def apply_url(batch_id: str) -> str:
+    return f"{BATCHES}/{batch_id}/apply"
 
 
 def upload(
@@ -76,6 +94,25 @@ def upload_file(
 
 def created(response: httpx.Response) -> dict[str, Any]:
     assert response.status_code == 201, response.text
+    return response.json()
+
+
+def ready_batch(client: TestClient, tokens: Tokens, folder: Path, extension: str) -> dict[str, Any]:
+    """폴더의 bin_latest·bin_hourly 파일(같은 확장자)로 준비된(ready) 묶음을 만든다."""
+    first = created(upload_file(client, tokens, folder / f"bin_latest.{extension}"))
+    second = created(
+        upload_file(client, tokens, folder / f"bin_hourly.{extension}", batch_id=first["batch_id"])
+    )
+    assert second["ready"] is True, second
+    return second
+
+
+def apply(client: TestClient, tokens: Tokens | None, batch_id: str) -> httpx.Response:
+    return call(client, tokens, "POST", apply_url(batch_id))
+
+
+def applied(response: httpx.Response) -> dict[str, Any]:
+    assert response.status_code == 200, response.text
     return response.json()
 
 
@@ -157,3 +194,43 @@ def history_actions(db: Session, batch_id: str) -> list[str]:
         .order_by(ResultBatchHistory.id)
     )
     return list(db.scalars(query))
+
+
+# ---- 반영된 결과 ----
+
+
+def result_row_ids(
+    db: Session, model: type[ResultBinLatest] | type[ResultBinHourly], period_start: datetime
+) -> set[Any]:
+    query = select(model.id).where(model.period_start == period_start)
+    return set(db.scalars(query))
+
+
+def result_row_count(
+    db: Session, model: type[ResultBinLatest] | type[ResultBinHourly], period_start: datetime
+) -> int:
+    query = select(func.count()).select_from(model).where(model.period_start == period_start)
+    return int(db.scalar(query) or 0)
+
+
+def active_record(db: Session, period_start: datetime) -> ResultActivePeriod | None:
+    query = select(ResultActivePeriod).where(ResultActivePeriod.period_start == period_start)
+    return db.scalar(query.execution_options(populate_existing=True))
+
+
+def result_counts(db: Session) -> dict[str, int]:
+    """반영된 결과 테이블의 전체 행 수."""
+    return {
+        model.__tablename__: int(db.scalar(select(func.count()).select_from(model)) or 0)
+        for model in (ResultActivePeriod, ResultBinLatest, ResultBinHourly)
+    }
+
+
+def latest_csv_with_fill(fill_pct: str, *, bin_id: str = "B001") -> bytes:
+    """11/28 bin_latest.csv 복사본에서 한 수거함의 fill_pct만 바꾼다(초과 여부가 그대로인 값)."""
+    rows = read_csv(DAY28 / "bin_latest.csv")
+    header = rows[0]
+    for row in rows[1:]:
+        if row[column(header, "bin_id")] == bin_id:
+            row[column(header, "fill_pct")] = fill_pct
+    return csv_bytes(rows)

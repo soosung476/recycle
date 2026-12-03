@@ -7,7 +7,20 @@
   `preview_json`은 업로드 때 정규화한 데이터 앞 10행(JSON)이라 내용을 지운 뒤에도 보인다.
   `normalized_sha256`은 유효한 업로드의 정규화 내용 지문(행 순서·파일명·형식과 무관)이다.
 - `result_upload_errors`: 행 오류 1건(파일 행 순서 = `seq`). 오류가 있어도 업로드는 저장한다.
-- `result_batch_history`: 묶음 생성·파일 추가·교체·취소·만료 이력(주기 작업은 작업자 NULL).
+- `result_batch_history`: 묶음 생성·파일 추가·교체·취소·만료·반영·재사용·superseded·내용 삭제
+  이력(주기 작업은 작업자 NULL).
+
+반영된 결과(스토리 ⑥-2, 명세 7.3절 '학생이 구현할 Excel 반영 프로세스', 6절 E5·E6):
+- `result_active_periods`: 기준 기간별 현재 결과 1행(period_start 고유). 현재 묶음, 결과 종류별 현재
+  업로드, 묶음 순서 키(묶음의 두 업로드 중 늦은 쪽의 (서버 업로드 시각, 업로드 ID)), 반영 시각·
+  반영자. 같은 기간 반영은 이 행을 `FOR UPDATE`로 잠가 직렬화한다.
+- `result_bin_latest`·`result_bin_hourly`: 반영된 집계 행(결과 헤더 열 + 행을 만든 업로드 ID).
+  기간마다 현재 결과의 행만 있고(반영할 때 그 기간·종류의 행을 지우고 새로 씀, 같은 내용이면 그대로
+  둠), 지난 기간의 집계는 모두 보관한다(E5). 미확인 값은 NULL이다(0으로 바꾸지 않음). 다음
+  스토리(대시보드·수거함 목록·상세)는 이 세 테이블만 읽는다.
+- ID·코드·분류 열(`zone_id`·`bin_id`·`bin_type`)은 원본(raw_bins)처럼 이진 콜레이션이라 고유 제약과
+  정확히 일치 조건이 대소문자를 구분한다. 백분율은 업로드 검사(소수 넷째 자리까지, 0~100)를 그대로
+  담는 DECIMAL(7,4)이다.
 
 상태 열은 문자열이다(`app.results.constants`). 묶음의 칸은 종류별로 `REPLACED`가 아닌 업로드
 하나이고, 칸을 바꾸는 쓰기는 묶음 행을 잠근(`FOR UPDATE`) 트랜잭션에서만 한다.
@@ -15,18 +28,33 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import CHAR, Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    CHAR,
+    Boolean,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.mysql import LONGBLOB, MEDIUMTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.orm import Base, KSTDateTimeColumn, UUIDBinary, UUIDPrimaryKeyMixin, table_args
+from app.raw_data.constants import EXACT_COLLATION, ID_MAX, NAME_MAX, TYPE_MAX
 from app.results.constants import (
     COLUMN_NAME_MAX,
     FILE_NAME_MAX,
     HISTORY_DETAIL_MAX,
     PIN_NAME_MAX,
     REASON_MAX,
+    RESULT_PCT_PRECISION,
+    RESULT_PCT_SCALE,
 )
 
 
@@ -134,3 +162,94 @@ class ResultBatchHistory(UUIDPrimaryKeyMixin, Base):
     action: Mapped[str] = mapped_column(String(20), nullable=False)
     detail: Mapped[str | None] = mapped_column(String(HISTORY_DETAIL_MAX), nullable=True)
     created_at: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False, index=True)
+
+
+# ---- 반영된 결과(스토리 ⑥-2) ----
+
+
+def _exact(length: int) -> String:
+    return String(length, collation=EXACT_COLLATION)
+
+
+def _pct() -> Numeric[Decimal]:
+    return Numeric(RESULT_PCT_PRECISION, RESULT_PCT_SCALE, asdecimal=True)
+
+
+class ResultActivePeriod(UUIDPrimaryKeyMixin, Base):
+    """기준 기간별 현재 결과(현재 묶음·결과 종류별 현재 업로드·묶음 순서 키)."""
+
+    __tablename__ = "result_active_periods"
+
+    period_start: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False, unique=True)
+    period_end: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False)
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDBinary(), ForeignKey("result_batches.id"), nullable=False, index=True
+    )
+    bin_latest_upload_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDBinary(), ForeignKey("result_uploads.id"), nullable=False, index=True
+    )
+    bin_hourly_upload_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDBinary(), ForeignKey("result_uploads.id"), nullable=False, index=True
+    )
+    # 묶음 순서 키: 묶음의 두 업로드 중 늦은 쪽의 (서버 업로드 시각, 업로드 ID)
+    order_uploaded_at: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False)
+    order_upload_id: Mapped[uuid.UUID] = mapped_column(UUIDBinary(), nullable=False)
+    applied_at: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False)
+    applied_by_member_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDBinary(), ForeignKey("member.id"), nullable=False, index=True
+    )
+
+
+class ResultBinLatest(UUIDPrimaryKeyMixin, Base):
+    """반영된 최신 상태 1행 = 기간의 수거함 1개(결과 키: 기간 + bin_id)."""
+
+    __tablename__ = "result_bin_latest"
+    __table_args__ = table_args(
+        UniqueConstraint("period_start", "bin_id"),
+        # 기간·구역별 조회
+        Index(None, "period_start", "zone_id"),
+    )
+
+    period_start: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False)
+    period_end: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False)
+    zone_id: Mapped[str] = mapped_column(_exact(ID_MAX), nullable=False)
+    zone_name: Mapped[str] = mapped_column(String(NAME_MAX), nullable=False)
+    bin_id: Mapped[str] = mapped_column(_exact(ID_MAX), nullable=False)
+    bin_name: Mapped[str] = mapped_column(String(NAME_MAX), nullable=False)
+    bin_type: Mapped[str] = mapped_column(_exact(TYPE_MAX), nullable=False)
+    # 미확인 수거함은 measured_at·fill_pct·is_over_threshold가 모두 NULL(0으로 바꾸지 않음)
+    measured_at: Mapped[datetime | None] = mapped_column(KSTDateTimeColumn(), nullable=True)
+    last_collected_at: Mapped[datetime | None] = mapped_column(KSTDateTimeColumn(), nullable=True)
+    fill_pct: Mapped[Decimal | None] = mapped_column(_pct(), nullable=True)
+    threshold_pct: Mapped[Decimal] = mapped_column(_pct(), nullable=False)
+    # 0 또는 1
+    is_over_threshold: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # 이 행을 만든 업로드(같은 내용으로 재사용하면 현재 업로드보다 이전 업로드일 수 있다)
+    upload_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDBinary(), ForeignKey("result_uploads.id"), nullable=False, index=True
+    )
+
+
+class ResultBinHourly(UUIDPrimaryKeyMixin, Base):
+    """반영된 시간대 집계 1행(결과 키: 기간 + bin_id + hour_start)."""
+
+    __tablename__ = "result_bin_hourly"
+    __table_args__ = table_args(
+        UniqueConstraint("period_start", "bin_id", "hour_start"),
+        # 기간·구역별 조회
+        Index(None, "period_start", "zone_id"),
+    )
+
+    period_start: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False)
+    period_end: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False)
+    zone_id: Mapped[str] = mapped_column(_exact(ID_MAX), nullable=False)
+    zone_name: Mapped[str] = mapped_column(String(NAME_MAX), nullable=False)
+    bin_id: Mapped[str] = mapped_column(_exact(ID_MAX), nullable=False)
+    bin_name: Mapped[str] = mapped_column(String(NAME_MAX), nullable=False)
+    hour_start: Mapped[datetime] = mapped_column(KSTDateTimeColumn(), nullable=False)
+    measurement_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    over_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    avg_fill_pct: Mapped[Decimal] = mapped_column(_pct(), nullable=False)
+    upload_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDBinary(), ForeignKey("result_uploads.id"), nullable=False, index=True
+    )

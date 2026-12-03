@@ -259,40 +259,85 @@ uv run ruff format --check .
 
 ### 전처리 결과 업로드(검사·미리보기·대기 묶음)
 
-관리자가 SYNCBOX 결과 파일(`bin_latest`·`bin_hourly`)을 올리면 서버가 기준 기간을 파일에서 읽고 모든 행을 검사한 뒤, 요청자 본인의 **대기 묶음**(결과 종류마다 칸 하나)에 임시 저장합니다. 두 칸이 모두 유효하면 `ready: true`입니다. 묶음 반영(활성 결과 전환)과 반영된 결과 조회는 다음 스토리(⑥-2)입니다. API는 관리자 3역할만 쓰고(`user`는 403) 메뉴 `admin_results`의 기능 실행권을 매 요청 확인합니다. 기본 권한은 최고관리자·중간관리자가 read·apply·download, 관리자가 read·download입니다.
+관리자가 SYNCBOX 결과 파일(`bin_latest`·`bin_hourly`)을 올리면 서버가 기준 기간을 파일에서 읽고 모든 행을 검사한 뒤, 요청자 본인의 **대기 묶음**(결과 종류마다 칸 하나)에 임시 저장합니다. 두 칸이 모두 유효하면 `ready: true`이고, 반영(현재 결과 전환)과 반영된 결과 조회는 [전처리 결과 반영·현재 결과](#전처리-결과-반영현재-결과)를 봅니다. API는 관리자 3역할만 쓰고(`user`는 403) 메뉴 `admin_results`의 기능 실행권을 매 요청 확인합니다. 기본 권한은 최고관리자·중간관리자가 read·apply·download, 관리자가 read·download입니다.
 
 | API | 권한 | 설명 |
 |---|---|---|
 | `POST /api/v1/admin/results/uploads` | admin_results apply | `multipart/form-data`: `file`(.xlsx 또는 .csv), `result_type`(`bin_latest`·`bin_hourly`), `pin_name`(앞뒤 공백 제거 후 1~100자), `batch_id`(선택). 201과 묶음 보기. `batch_id`가 없으면 파일의 기간으로 새 묶음을 만들고, 있으면 그 묶음의 같은 종류 칸에 넣습니다(이미 있으면 **교체**: 이전 업로드는 `REPLACED`, 파일 내용 삭제) |
 | `GET /api/v1/admin/results/batches` | admin_results read | `{batches: [묶음 보기]}`: 본인의 만료 전 대기 묶음, 생성 최신순 |
-| `GET /api/v1/admin/results/batches/{batch_id}` | admin_results read | 묶음 보기. 본인의 대기·취소 묶음만(만료되었거나 다른 관리자의 묶음은 404 `BATCH_NOT_FOUND`) |
+| `GET /api/v1/admin/results/batches/{batch_id}` | admin_results read | 묶음 보기. 본인의 대기·취소·반영·superseded 묶음을 **만료 시각(생성 + 24시간) 전까지**(만료 시각이 지났거나 다른 관리자의 묶음은 상태와 관계없이 404 `BATCH_NOT_FOUND`) |
 | `POST /api/v1/admin/results/batches/{batch_id}/cancel` | admin_results apply | 묶음 취소: 칸의 파일 내용을 지우고 `cancelled`. 이후 그 묶음으로 업로드·취소는 404 |
 | `GET /api/v1/admin/results/uploads/{upload_id}/errors.csv` | admin_results download | 오류 행 CSV(아래). 본인 묶음의 업로드가 아니면 404 |
 
-- 묶음 보기: `{batch_id, status(pending·cancelled·expired), period_start, period_end, created_at, expires_at, ready, missing(빈 칸의 결과 종류), files: {bin_latest, bin_hourly}}`. 칸마다 `{upload_id(UUID v7), result_type, pin_name, file_name, file_format, uploaded_at, exported_at, row_count, valid, error_count, errors(처음 100건 {row, field, reason}), preview_rows(앞 10행)}`이고 빈 칸은 null입니다. `exported_at`은 XLSX 문서 속성(`docProps/core.xml`의 수정 시각, 없으면 생성 시각)을 KST로 바꾼 값이며 CSV이거나 속성이 없으면 null입니다. 미리보기 값은 정규화한 문자열(시각 KST, 수치 십진 표기 `80.0` -> `80`)이고 빈값은 null입니다(미확인 수거함의 `fill_pct`·`is_over_threshold`·`measured_at`은 null 그대로).
+- 묶음 보기: `{batch_id, status(pending·cancelled·expired·applied·superseded), period_start, period_end, created_at, expires_at, ready, missing(빈 칸의 결과 종류), files: {bin_latest, bin_hourly}}`. 칸마다 `{upload_id(UUID v7), result_type, pin_name, file_name, file_format, uploaded_at, exported_at, row_count, valid, error_count, errors(처음 100건 {row, field, reason}), preview_rows(앞 10행), same_as_active}`이고 빈 칸은 null입니다. `same_as_active`는 유효한 업로드이고 그 기간·종류의 현재 업로드가 있으면 정규화 내용 지문이 같은지(true면 반영할 때 집계 행을 재사용), 아니면 null입니다. `exported_at`은 XLSX 문서 속성(`docProps/core.xml`의 수정 시각, 없으면 생성 시각)을 KST로 바꾼 값이며 CSV이거나 속성이 없으면 null입니다. 미리보기 값은 정규화한 문자열(시각 KST, 수치 십진 표기 `80.0` -> `80`)이고 빈값은 null입니다(미확인 수거함의 `fill_pct`·`is_over_threshold`·`measured_at`은 null 그대로).
 - 묶음은 생성 후 **24시간**이 지나면 만료입니다. 만료 시각이 지나면 주기 작업 전이라도 조회·업로드·취소가 404이고, 주기 작업 `result_batch_expiry`(10분마다, 여러 번 실행해도 결과가 같음)가 상태를 `EXPIRED`로 바꾸고 파일 내용을 지웁니다. 업로드 기록(파일명·SHA-256·행 수·오류)은 남습니다.
-- 저장 내용: `result_batches`(소유 관리자·기간·상태·만료 시각·생성 IP의 HMAC), `result_uploads`(원래 파일명·형식·**파일 내용 LONGBLOB**(교체·취소·만료 시 NULL)·내용 SHA-256·정규화 내용 지문·내보내기 시각·행 수·오류 수·유효 여부·미리보기), `result_upload_errors`(행 번호·열·사유·원래 값, 2,000자 넘으면 앞부분 + `…(잘림)`), `result_batch_history`(`CREATE`·`ADD_FILE`·`REPLACE_FILE`·`CANCEL`·`EXPIRE`, 작업자·시각).
+- 저장 내용: `result_batches`(소유 관리자·기간·상태·만료 시각·생성 IP의 HMAC), `result_uploads`(원래 파일명·형식·**파일 내용 LONGBLOB**(교체·취소·만료·밀려남 시 NULL)·내용 SHA-256·정규화 내용 지문·내보내기 시각·행 수·오류 수·유효 여부·상태·미리보기), `result_upload_errors`(행 번호·열·사유·원래 값, 2,000자 넘으면 앞부분 + `…(잘림)`), `result_batch_history`(`CREATE`·`ADD_FILE`·`REPLACE_FILE`·`CANCEL`·`EXPIRE`·`APPLY`·`REUSE`·`SUPERSEDE`·`DELETE_CONTENT`, 작업자·시각).
 - 정규화 내용 지문(SHA-256): 유효한 업로드에만 계산합니다. 행을 결과 키로 정렬하고 시각은 KST 문자열, 수치는 같은 값이면 같은 표기, 빈값은 null로 직렬화하므로 **같은 내용의 XLSX와 CSV, 행 순서만 다른 파일은 지문이 같습니다**(파일명·형식은 넣지 않음).
 
 **검사 규칙**(명세 2절·3절·7.3절·8절)
 
-1. 파일 수준(400, `field: file`, 아무것도 저장하지 않음): 확장자가 `.xlsx`·`.csv`가 아님(대소문자 무시) `UNSUPPORTED_FILE_TYPE`, 열 수 없는 XLSX·UTF-8이 아닌 CSV(BOM 허용, CP949 거부) `FILE_READ_ERROR`, XLSX에 `result` 시트 없음 `RESULT_SHEET_MISSING`, 첫 행 헤더가 결과 종류의 헤더와 순서까지 같지 않음 `INVALID_HEADER`(메시지에 필요한 헤더를 보여 줌), 헤더 아래 데이터 행 없음 `EMPTY_FILE`. 빈 행과 XLSX 오른쪽 끝의 빈 열은 무시합니다.
+1. 파일 수준(400, `field: file`, 아무것도 저장하지 않음): 확장자가 `.xlsx`·`.csv`가 아님(대소문자 무시) `UNSUPPORTED_FILE_TYPE`, 열 수 없는 XLSX·UTF-8이 아닌 CSV(BOM 허용, CP949 거부) `FILE_READ_ERROR`, XLSX에 `result` 시트 없음 `RESULT_SHEET_MISSING`, 첫 행 헤더가 결과 종류의 헤더와 순서까지 같지 않음 `INVALID_HEADER`(메시지에 필요한 헤더를 보여 줌), 헤더 아래 데이터 행 없음 `EMPTY_FILE`, 파일이 DB `max_allowed_packet`을 넘어 저장할 수 없음 `FILE_TOO_LARGE`([아래](#max_allowed_packet-늘리기) 참고). 빈 행과 XLSX 오른쪽 끝의 빈 열은 무시합니다.
    - `bin_latest`: `period_start,period_end,zone_id,zone_name,bin_id,bin_name,bin_type,measured_at,last_collected_at,fill_pct,threshold_pct,is_over_threshold`
    - `bin_hourly`: `period_start,period_end,zone_id,zone_name,bin_id,bin_name,hour_start,measurement_count,over_count,avg_fill_pct`
-2. 기준 기간(400 `INVALID_PERIOD`, 처음 문제 행의 `row`·`field`, 아무것도 저장하지 않음): 모든 행의 `period_start`·`period_end`가 `YYYY-MM-DD HH:mm:ss`(또는 XLSX 날짜·시간 셀)로 비어 있지 않고 모두 같은 한 쌍이어야 합니다. 시작은 **정시**(아니면 `field: period_start`), 길이는 정확히 **12시간**(아니면 `field: period_end`)입니다. 파일명·업로드 시각으로 기간을 추정하지 않습니다. `batch_id`의 묶음과 기간이 다르면 400 `PERIOD_MISMATCH`(`row: 2`, `field: period_start`, 시작이 같으면 `period_end`)이고 묶음은 바뀌지 않습니다.
+2. 기준 기간(400 `INVALID_PERIOD`, 처음 문제 행의 `row`·`field`, 아무것도 저장하지 않음): 모든 행의 `period_start`·`period_end`가 `YYYY-MM-DD HH:mm:ss`(또는 XLSX 날짜·시간 셀)로 비어 있지 않고 모두 같은 한 쌍이어야 합니다. 시작은 **정시**(아니면 `field: period_start`), 길이는 정확히 **12시간**(아니면 `field: period_end`)입니다. 첫 데이터 행의 기간 자체(정시·12시간)를 다른 행과 비교하기 전에 검사하므로, 첫 행만 `00:30:00~12:30:00`이면 `row: 2`입니다. 파일명·업로드 시각으로 기간을 추정하지 않습니다. `batch_id`의 묶음과 기간이 다르면 400 `PERIOD_MISMATCH`(`row: 2`, `field: period_start`, 시작이 같으면 `period_end`)이고 묶음은 바뀌지 않습니다.
 3. 행 검사(모든 행, 오류가 있어도 업로드는 저장하고 `valid: false`, 한 행의 여러 열 오류는 각각 셉니다):
    - 공통: 값은 앞뒤 공백을 지우고 빈 셀·빈 문자열은 빈값입니다. `zone_id`·`zone_name`·`bin_id`·`bin_name`(`bin_latest`는 `bin_type`도)은 필수이고 문자열 셀만 받습니다. XLSX에서 ID가 숫자 셀이면 앞자리 0이 사라질 수 있으므로 "CSV를 텍스트로 다시 가져오세요"를 안내합니다. 길이는 ID·분류 50자, 이름 100자입니다. `bin_id`는 적재한 master(`raw_bins`)에 있어야 하고(대소문자 구분), `zone_id`는 그 수거함의 구역과 같아야 합니다.
    - 시각은 `YYYY-MM-DD HH:mm:ss` 문자열(실제 날짜, `T`·날짜만·소수 초 거부) 또는 XLSX 날짜·시간 셀(가장 가까운 초로 반올림)만 받습니다. 수치는 십진수 문자열 또는 XLSX 숫자 셀만 받고 천 단위 쉼표·단위 기호(`%`)·지수 표기·불리언 셀은 거부하며 소수 넷째 자리까지 허용합니다.
    - `bin_latest`: `threshold_pct` 필수 0~100, `fill_pct` 빈값 또는 0~100, `is_over_threshold` 빈값 또는 0·1, `measured_at`·`last_collected_at` 빈값 또는 `period_end`보다 앞선 시각. `fill_pct`·`is_over_threshold`·`measured_at`은 셋 다 비우거나(미확인) 셋 다 채워야 하고, 채웠으면 `is_over_threshold`는 `fill_pct > threshold_pct`일 때만 1입니다. 두 시각이 모두 있으면 `measured_at`이 `last_collected_at`보다 늦어야 합니다. 같은 `bin_id`가 다시 나오면 뒤 행의 `bin_id` 오류입니다.
    - `bin_hourly`: `hour_start` 필수·정시·`period_start <= hour_start < period_end`, `measurement_count`·`over_count`는 0 이상 정수(값으로 판단: XLSX `3.0` 허용, `3.5` 거부), `over_count <= measurement_count`, `avg_fill_pct` 필수 0~100. 같은 `bin_id`·`hour_start`가 다시 나오면 뒤 행의 `hour_start` 오류입니다.
    - CSV 행의 열 개수가 헤더와 다르면 그 행은 `field: null` 오류 1건입니다.
-4. 입력값 오류는 400 `VALIDATION_ERROR`와 `field`(`file`·`result_type`·`pin_name`·`batch_id`)이고, 없거나 다른 관리자의 `batch_id`는 404 `BATCH_NOT_FOUND`입니다. 파일 크기·행 수 상한은 없습니다.
+4. 입력값 오류는 400 `VALIDATION_ERROR`와 `field`(`file`·`result_type`·`pin_name`·`batch_id`)이고, 없거나 다른 관리자의 `batch_id`는 404 `BATCH_NOT_FOUND`입니다. 파일 크기·행 수 상한은 없습니다(L1). 다만 파일 내용을 DB에 저장하므로 MariaDB가 받는 문장 크기(`max_allowed_packet`)는 넘을 수 없습니다.
+
+#### max_allowed_packet 늘리기
+
+업로드 저장 문장의 크기가 MariaDB `@@max_allowed_packet`(MariaDB 기본 16MiB)을 넘으면 500이 아니라 400 `FILE_TOO_LARGE`(`field: file`)로 안내하고 아무것도 저장하지 않습니다. DB 드라이버(PyMySQL)가 파일 내용을 16진 문자열로 보내므로 **필요한 크기는 파일 크기의 약 2배 + 미리보기 JSON의 2배 + 여유분 16KiB**입니다(예: 16MiB 설정이면 약 8MiB 파일까지). 더 큰 파일을 올리려면 값을 늘립니다.
+
+```bash
+# 현재 값 확인(바이트)
+/opt/homebrew/opt/mariadb@12.3/bin/mariadb -e "SELECT @@GLOBAL.max_allowed_packet;"   # Homebrew mariadb@12.3
+
+# 서버를 다시 시작할 때까지만(관리자 계정, 새 연결부터 적용): 예) 256MiB
+/opt/homebrew/opt/mariadb@12.3/bin/mariadb -e "SET GLOBAL max_allowed_packet = 268435456;"
+```
+
+계속 쓰려면 MariaDB 설정 파일의 `[mysqld]` 절에 `max_allowed_packet=256M`을 넣고 서버를 다시 시작합니다(macOS Homebrew: `/opt/homebrew/etc/my.cnf` 또는 `/opt/homebrew/etc/my.cnf.d/*.cnf`, 다시 시작은 `brew services restart mariadb@12.3`, Windows: MariaDB 설치 폴더의 `data\my.ini`, 다시 시작은 서비스 관리자에서 MariaDB). 앱 서버도 다시 시작해 새 연결을 쓰게 합니다.
 
 **오류 행 CSV**: `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="<result_type>_errors_<upload_id>.csv"`, UTF-8 BOM으로 시작하고(Excel에서 한글이 깨지지 않음) 줄 끝은 CRLF입니다. 헤더 `row,field,reason,value` 아래에 **모든** 오류(100건 제한 없음)를 파일 행 순서로 씁니다. `row`는 헤더를 1행으로 센 행 번호, `field`는 열 이름(열 개수 오류는 빈칸), `value`는 원래 값(2,000자 넘으면 잘림)입니다. Excel 수식 주입을 막으려고 `=`·`+`·`-`·`@`·탭·CR로 시작하는 값 앞에 `'`를 붙입니다(`=1+1` -> `'=1+1`). 오류가 없으면 헤더 한 줄만 있습니다.
 
 **요청 횟수 제한**: `UPLOAD_RATE_LIMIT_ENABLED=true`(기본)이면 **새 묶음을 만드는 업로드**(`batch_id` 없음)는 같은 IP에서 60초에 1번입니다. 넘으면 429 `RATE_LIMITED`와 `Retry-After`(남은 초) 헤더를 줍니다. 같은 묶음에 두 번째 파일을 넣거나 교체하는 업로드(`batch_id` 있음)와 400으로 거부된 업로드는 세지 않습니다. IP는 평문으로 저장하지 않고 HMAC(`EMAIL_HMAC_KEY`로 만든 SHA-256)만 묶음에 남겨 DB에서 셉니다(워커가 여러 개여도 같음). 시연·테스트 중에는 `backend/.env`에 `UPLOAD_RATE_LIMIT_ENABLED=false`를 넣고 서버를 다시 시작하면 제한이 꺼집니다.
 
 **샘플 파일로 확인**: [샘플 CSV 적재](#샘플-csv-적재)로 master를 적재한 뒤 `재활용_수거_우선순위/SYNCBOX_결과/2026-11-28_00-12/`의 `bin_latest.xlsx`를 `batch_id` 없이 올리면 기간 `2026-11-28 00:00:00`~`12:00:00`, 120행, 오류 0건, `ready: false`(`missing: ["bin_hourly"]`)이고, 받은 `batch_id`로 `bin_hourly.xlsx`를 올리면 344행, `ready: true`입니다. 같은 폴더의 CSV도 결과와 지문이 같습니다. `2026-11-29_00-12/`는 120행·306행입니다.
+
+### 전처리 결과 반영·현재 결과
+
+준비된(`ready: true`) 대기 묶음을 반영하면 그 기간의 `bin_latest`·`bin_hourly` 집계 행과 현재 파일 정보를 **한 트랜잭션**으로 바꿉니다(명세 7.3절). 다른 기간의 결과와 원본 CSV 테이블은 바꾸지 않고, 지난 기간의 집계는 모두 보관합니다(E5).
+
+| API | 권한 | 설명 |
+|---|---|---|
+| `POST /api/v1/admin/results/batches/{batch_id}/apply` | admin_results apply | 반영. 200 `{outcome(applied·already_applied·superseded), batch(묶음 보기), files: [{result_type, reused}]}`(superseded면 `files: []`). 본인의 만료 전 대기 묶음만(아니면 404 `BATCH_NOT_FOUND`) |
+| `GET /api/v1/admin/results/active` | admin_results read | 현재 결과 `{periods: [{period_start, period_end, applied_at, uploaded_at(두 현재 파일 중 늦은 업로드 시각), files: [{result_type, pin_name, file_name, file_format, uploaded_at, row_count}]}]}`, 기간 시작 최신순. 현재 파일만 보여 주고 이전 업로드 목록·파일 열기·다운로드는 없습니다 |
+| `POST /api/v1/admin/results/bin-latest/search` | admin_results read | 반영된 최신 상태 행 `{period_start, zone_id?, bin_id?, page, size}` -> `{items, total, page, size}`, zone_id -> bin_id 순 |
+| `POST /api/v1/admin/results/bin-hourly/search` | admin_results read | 반영된 시간대 집계 행(본문 같음), zone_id -> bin_id -> hour_start 순 |
+
+**반영 흐름**
+
+1. 두 칸이 모두 차 있고 둘 다 유효해야 합니다. 아니면 400 `BATCH_NOT_READY`(메시지에 빈 칸·오류가 있는 결과 종류). 서버는 반영 직전에 저장된 두 파일 내용을 다시 읽어 업로드 검사를 **다시** 하고(현재 master 기준, 예: 그사이 master에서 수거함의 구역이 바뀜), 오류가 생기면 400 `BATCH_NOT_READY`이며 아무것도 바꾸지 않습니다.
+2. **묶음 순서**: 묶음의 순서 키는 두 업로드 중 늦은 쪽의 (서버 업로드 시각, 업로드 ID)입니다(두 번째 유효 파일이 도착한 시각, 같은 초면 UUID v7 업로드 ID가 큰 쪽). 같은 기간에 순서 키가 더 큰 묶음이 이미 반영되어 있으면 현재 결과를 바꾸지 않고 outcome `superseded`입니다. 그 묶음은 `superseded`, 두 업로드의 파일 내용은 지우고 기록만 남깁니다. 같은 기간 반영은 기간별 현재 결과 행(`result_active_periods`)을 `SELECT … FOR UPDATE`로 잠가 직렬화합니다(E6). 그 기간의 첫 반영 두 개가 겹치면 한쪽이 교착으로 롤백된 뒤 서버가 다시 시도하고, 그래도 충돌이 남으면 409 `CONCURRENT_UPDATE`(다시 시도)입니다.
+3. **같은 내용 재사용**: 결과 종류별로 새 업로드의 정규화 내용 지문이 그 기간 현재 업로드와 같으면 집계 행을 그대로 두고(행 ID 그대로) 현재 파일 정보(파일명·업로드 시각)만 새 업로드로 바꿉니다(`reused: true`). 두 종류 모두 같으면 outcome `already_applied`('이미 반영됨'), 하나라도 다르면 `applied`입니다. 다른 내용이면 그 기간·종류의 기존 집계 행을 지우고 새 행을 일괄 저장합니다. 파일명·행 순서·CSV/XLSX 형식은 비교에 쓰지 않습니다(같은 내용의 CSV로 XLSX를 다시 반영해도 재사용).
+4. 두 종류의 저장과 현재 결과 전환은 한 DB 트랜잭션입니다. 중간에 실패하면 롤백해 현재 결과·집계 행·이전 파일 내용이 그대로이고 묶음은 대기 중으로 남아 다시 반영할 수 있습니다.
+5. **상태**: 반영한 묶음은 `applied`, 그 두 업로드는 `APPLIED`(현재 파일, 내용 유지), 밀려난 이전 현재 업로드는 `SUPERSEDED`입니다. 반영·superseded된 묶음도 만료 시각 전까지 `GET .../batches/{batch_id}`로 볼 수 있고 대기 목록에는 나오지 않습니다.
+6. **이전 파일 삭제와 재시도**: 전환을 커밋한 뒤 별도 단계에서 밀려난 업로드의 파일 내용을 지우고 `content_deleted_at`을 남깁니다. 이 단계가 실패해도 반영 응답은 성공이고, 주기 작업 `result_content_cleanup`(10분마다, 여러 번 실행해도 결과가 같음)이 대기 칸·현재 파일이 아닌데 내용이 남은 업로드의 내용을 지웁니다. 반영(`APPLY`)·재사용(`REUSE`, 종류마다)·superseded(`SUPERSEDE`)·내용 삭제(`DELETE_CONTENT`, 주기 작업은 작업자 없음)는 묶음 이력에 남습니다.
+
+**반영된 결과 테이블**(다음 화면(대시보드·수거함 목록·상세)이 이 세 테이블만 읽습니다)
+
+- `result_active_periods`: 기간별 현재 결과 1행(`period_start` 고유, 현재 묶음, 결과 종류별 현재 업로드, 묶음 순서 키, 반영 시각·반영자).
+- `result_bin_latest`: 결과 헤더 열 + 행을 만든 업로드 ID, `(period_start, bin_id)` 고유, `(period_start, zone_id)` 인덱스. 미확인 수거함의 `fill_pct`·`is_over_threshold`·`measured_at`은 NULL(0으로 바꾸지 않음).
+- `result_bin_hourly`: 결과 헤더 열 + 행을 만든 업로드 ID, `(period_start, bin_id, hour_start)` 고유, `(period_start, zone_id)` 인덱스.
+- ID·코드·분류 열(`zone_id`·`bin_id`·`bin_type`)은 이진 콜레이션(대소문자 구분), 백분율은 업로드 검사(소수 넷째 자리까지)를 그대로 담는 `DECIMAL(7,4)`입니다.
+
+**행 검색 규칙**: `period_start`는 KST `YYYY-MM-DD HH:mm:ss`(아니면 400 `INVALID_DATETIME`)이고 정시가 아니면 400 `VALIDATION_ERROR`(`field: period_start`)입니다. `zone_id`·`bin_id`는 정확히 일치(대소문자 구분, 앞뒤 공백 제거, 빈 값은 조건 없음)이고 알 수 없는 필드는 400입니다. 항목은 결과 헤더 열 전부이고 수치는 JSON 숫자, 빈값은 null입니다. 그 기간에 현재 결과가 없으면 `items: []`, `total: 0`입니다.
+
+**샘플 파일로 확인**: 11/28 XLSX 두 파일 묶음을 반영하면 outcome `applied`, 최신 상태 120행(미확인 12행, 초과 10행)·시간대 344행이 생깁니다. 같은 기간의 CSV 두 파일로 새 묶음을 만들면 두 칸의 `same_as_active`가 true이고, 반영하면 `already_applied`로 행은 그대로 두고 현재 파일명만 CSV로 바뀝니다. 11/29 묶음을 반영하면 그 기간에 120·306행이 생기고 11/28 결과는 그대로입니다.
 
 ### API 공통 계약
 
@@ -321,7 +366,7 @@ backend/
 │   ├── permissions/       # 메뉴·권한 카탈로그, require_permission, 권한·메뉴·위임·이력 API
 │   ├── admin_members/     # 관리자 회원 관리: 검색·상세·등록·수정·상태·역할·삭제·임시 비밀번호·이력·담당 구역
 │   ├── raw_data/          # 원본 CSV 적재(loader)·적재 기록·별도 데이터 관리 조회 API
-│   ├── results/           # 전처리 결과 업로드: 파일 읽기(reader)·검사(validation)·대기 묶음·오류 행 CSV·만료 작업
+│   ├── results/           # 전처리 결과: 파일 읽기(reader)·검사(validation)·대기 묶음·오류 행 CSV·만료 작업, 반영(apply)·현재 결과 조회(current)·이전 파일 삭제 작업
 │   └── zones/             # 구역 목록, 회원-구역 테이블, 담당 구역 범위(get_zone_scope)
 ├── alembic/               # 마이그레이션
 ├── scripts/               # init_env.py(.env 생성), setup_local_db.py(DB·계정 준비)

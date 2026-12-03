@@ -1,4 +1,5 @@
-"""대기 묶음: 교체·취소·본인 묶음·목록·만료·이력·주기 작업(스토리 ⑥-1 AC-7, R-7·R-8·R-11·R-12)."""
+"""대기 묶음: 교체·취소·본인 묶음·목록·만료·이력·주기 작업(스토리 ⑥-1 AC-7, R-7·R-8·R-11·R-12,
+⑥-2 AC-9 취소 묶음 만료)."""
 
 from contextlib import nullcontext
 from datetime import datetime, timedelta
@@ -136,6 +137,26 @@ def test_cancel_clears_contents_and_closes_batch(
     assert cancel_again.json() == BATCH_NOT_FOUND
     assert shown.status_code == 200  # 취소한 묶음은 조회할 수 있다(상태 cancelled)
     assert shown.json()["status"] == "cancelled"
+
+
+def test_cancelled_batch_is_404_after_its_expiry_time(
+    client: TestClient, db_session: Session, at_start: FakeClock, root: Tokens
+) -> None:
+    # 스토리 ⑥-2 R-8(b): 취소한 묶음도 만료 시각(생성 + 24시간)이 지나면 조회·취소에서 404다.
+    batch_id = created(upload_file(client, root, LATEST))["batch_id"]
+    assert call(client, root, "POST", f"{batch_url(batch_id)}/cancel").status_code == 200
+    at_start.advance(hours=23, minutes=59, seconds=59)
+    root = _relogin(client, RoleCode.SUPER_ADMIN)
+    assert call(client, root, "GET", batch_url(batch_id)).status_code == 200  # 아직 만료 전
+
+    at_start.advance(seconds=1)
+    shown = call(client, root, "GET", batch_url(batch_id))
+    cancel = call(client, root, "POST", f"{batch_url(batch_id)}/cancel")
+
+    for response in (shown, cancel):
+        assert response.status_code == 404, response.text
+        assert response.json() == BATCH_NOT_FOUND
+    assert batch_record(db_session, batch_id).status == "CANCELLED"
 
 
 def test_other_admins_batch_is_404_everywhere(

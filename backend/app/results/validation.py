@@ -3,6 +3,7 @@
 기준 기간(7.3절 '업로드 한 건에 기준 기간 하나'): 모든 데이터 행의 `period_start`·`period_end`를
 읽는다. 값이 비었거나 형식이 틀리거나, 행마다 한 쌍이 다르거나, 시작이 정시가 아니거나 길이가
 12시간이 아니면 400 `INVALID_PERIOD`와 처음 문제 행의 `row`·`field`다(아무것도 저장하지 않음).
+첫 데이터 행의 기간 자체(정시·12시간)는 다른 행과의 비교보다 먼저 검사한다(그 행이 문제 행).
 파일명·업로드 순서·현재 시각으로 기간을 추정하지 않는다.
 
 행 검사(전체 행, 오류가 있어도 업로드는 저장하고 `valid: false`). 오류 하나는
@@ -203,14 +204,31 @@ def _period_cell(row: DataRow, index: int, field: str) -> datetime:
         raise _invalid_period(row.line, field, f"{field}는 {DATETIME_FORMAT}") from None
 
 
+def _check_period_shape(period: Period) -> None:
+    """정시 시작(아니면 field period_start)·12시간(아니면 field period_end). 행은 그 기간의 행."""
+    if period.start.minute or period.start.second:
+        raise _invalid_period(
+            period.row, "period_start", "period_start는 정시(분·초 0)여야 합니다."
+        )
+    if period.end - period.start != PERIOD_LENGTH:
+        raise _invalid_period(
+            period.row, "period_end", "period_end는 period_start + 12시간이어야 합니다."
+        )
+
+
 def read_period(rows: Sequence[DataRow]) -> Period:
-    """모든 데이터 행의 기간이 한 쌍이고 정시 시작·12시간인지 확인해 기준 기간을 정한다."""
+    """모든 데이터 행의 기간이 한 쌍이고 정시 시작·12시간인지 확인해 기준 기간을 정한다.
+
+    첫 데이터 행의 기간 자체(정시·12시간)를 먼저 검사하므로, 그 기간이 틀리면 다른 행과 달라도
+    오류 행은 첫 데이터 행이다.
+    """
     first: Period | None = None
     for row in rows:
         start = _period_cell(row, 0, "period_start")
         end = _period_cell(row, 1, "period_end")
         if first is None:
             first = Period(start, end, row.line)
+            _check_period_shape(first)
             continue
         for field, value, expected in (
             ("period_start", start, first.start),
@@ -224,12 +242,6 @@ def read_period(rows: Sequence[DataRow]) -> Period:
                     "한 파일에는 기준 기간 하나만 둘 수 있습니다.",
                 )
     assert first is not None  # 데이터 행이 없으면 파일을 읽을 때 EMPTY_FILE
-    if first.start.minute or first.start.second:
-        raise _invalid_period(first.row, "period_start", "period_start는 정시(분·초 0)여야 합니다.")
-    if first.end - first.start != PERIOD_LENGTH:
-        raise _invalid_period(
-            first.row, "period_end", "period_end는 period_start + 12시간이어야 합니다."
-        )
     return first
 
 
@@ -420,6 +432,8 @@ class ValidationResult:
     errors: list[RowError]  # 파일 행 순서(행 안에서는 헤더 열 순서)
     preview: list[dict[str, str | None]]  # 데이터 앞 10행의 정규화 값
     fingerprint: str | None  # 유효할 때만
+    # 모든 행의 정규화 값(파일 행 순서). 유효하면 반영할 때 집계 행으로 바꾼다.
+    rows: list[dict[str, str | None]]
 
 
 def _fingerprint(
@@ -485,4 +499,5 @@ def validate_result(
         errors=errors,
         preview=preview,
         fingerprint=fingerprint,
+        rows=normalized,
     )

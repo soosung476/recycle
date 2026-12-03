@@ -21,8 +21,11 @@ from app.raw_data.models import (
     RawLoadIssue,
 )
 from app.results.models import (
+    ResultActivePeriod,
     ResultBatch,
     ResultBatchHistory,
+    ResultBinHourly,
+    ResultBinLatest,
     ResultUpload,
     ResultUploadError,
 )
@@ -44,8 +47,11 @@ __all__ = [
     "RawLoadIssue",
     "RefreshToken",
     "RefreshTokenFamily",
+    "ResultActivePeriod",
     "ResultBatch",
     "ResultBatchHistory",
+    "ResultBinHourly",
+    "ResultBinLatest",
     "ResultUpload",
     "ResultUploadError",
     "Role",
