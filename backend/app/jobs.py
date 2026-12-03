@@ -6,6 +6,8 @@
 
 등록한 작업:
 - `token_cleanup`: 만료·폐기된 지 보존 기간(7일)이 지난 리프레시 토큰·묶음 삭제(1시간마다)
+- `result_batch_expiry`: 만료 시각(생성 + 24시간)이 지난 결과 업로드 대기 묶음을 `EXPIRED`로 바꾸고
+  파일 내용 삭제(10분마다)
 """
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -13,6 +15,8 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from app.auth.constants import TOKEN_CLEANUP_INTERVAL_MINUTES, TOKEN_CLEANUP_JOB_ID
 from app.auth.service import cleanup_expired_tokens
 from app.core.scheduler import exclusive_job
+from app.results.constants import EXPIRY_INTERVAL_MINUTES, EXPIRY_JOB_ID
+from app.results.service import expire_batches_job
 
 
 def register_jobs(scheduler: BackgroundScheduler) -> None:
@@ -22,5 +26,12 @@ def register_jobs(scheduler: BackgroundScheduler) -> None:
         "interval",
         minutes=TOKEN_CLEANUP_INTERVAL_MINUTES,
         id=TOKEN_CLEANUP_JOB_ID,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        exclusive_job(EXPIRY_JOB_ID, expire_batches_job),
+        "interval",
+        minutes=EXPIRY_INTERVAL_MINUTES,
+        id=EXPIRY_JOB_ID,
         replace_existing=True,
     )

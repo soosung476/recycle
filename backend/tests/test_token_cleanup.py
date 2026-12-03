@@ -131,8 +131,8 @@ def test_register_jobs_adds_token_cleanup_as_exclusive_job(
     scheduler = BackgroundScheduler()
     register_jobs(scheduler)
 
-    [job] = scheduler.get_jobs()
-    assert job.id == "token_cleanup"
+    job = scheduler.get_job("token_cleanup")
+    assert job is not None
     assert isinstance(job.trigger, IntervalTrigger)
     assert job.trigger.interval == timedelta(minutes=60)
     assert job.func.__wrapped__ is cleanup_expired_tokens  # exclusive_job이 감싼 함수

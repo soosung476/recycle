@@ -22,7 +22,8 @@ from app.jobs import register_jobs
 
 CORS_ALLOW_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 CORS_ALLOW_HEADERS = ["Accept", "Accept-Language", "Content-Language", "Content-Type"]
-CORS_EXPOSE_HEADERS = [TRACE_ID_HEADER, "Content-Disposition"]
+# Retry-After: 업로드 요청 횟수 제한(429)에서 다시 시도할 때까지 남은 초
+CORS_EXPOSE_HEADERS = [TRACE_ID_HEADER, "Content-Disposition", "Retry-After"]
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

@@ -20,6 +20,12 @@ from app.raw_data.models import (
     RawLoadFile,
     RawLoadIssue,
 )
+from app.results.models import (
+    ResultBatch,
+    ResultBatchHistory,
+    ResultUpload,
+    ResultUploadError,
+)
 from app.zones.models import MemberZone
 
 __all__ = [
@@ -38,6 +44,10 @@ __all__ = [
     "RawLoadIssue",
     "RefreshToken",
     "RefreshTokenFamily",
+    "ResultBatch",
+    "ResultBatchHistory",
+    "ResultUpload",
+    "ResultUploadError",
     "Role",
     "RoleMenuAccess",
     "RoleMenuAction",

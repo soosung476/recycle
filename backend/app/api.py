@@ -8,6 +8,7 @@
     admin_protected_router.include_router(admin_members_router)
 admin_protected_router.include_router(admin_raw_data_router)
 admin_protected_router.include_router(admin_zones_router)
+admin_protected_router.include_router(admin_results_router)
 """
 
 from fastapi import APIRouter, Depends
@@ -23,6 +24,7 @@ from app.permissions.router import admin_menus_router
 from app.permissions.router import admin_router as admin_permissions_router
 from app.permissions.router import router as permissions_router
 from app.raw_data.router import router as admin_raw_data_router
+from app.results.router import router as admin_results_router
 from app.zones.router import router as admin_zones_router
 
 API_PREFIX = "/api/v1"
@@ -34,6 +36,7 @@ admin_protected_router.include_router(admin_menus_router)
 admin_protected_router.include_router(admin_members_router)
 admin_protected_router.include_router(admin_raw_data_router)
 admin_protected_router.include_router(admin_zones_router)
+admin_protected_router.include_router(admin_results_router)
 
 admin_router = APIRouter(prefix=ADMIN_PREFIX)
 admin_router.include_router(admin_auth_router)

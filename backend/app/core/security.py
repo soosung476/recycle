@@ -5,6 +5,8 @@
 - 이메일·휴대전화: `PII_ENCRYPTION_KEY`(Fernet)로 암호화해 저장한다.
 - 이메일 중복: 정규화(앞뒤 공백 제거·소문자)한 이메일의 HMAC-SHA256(`EMAIL_HMAC_KEY`) 16진 값을
   고유 제약 열에 저장해 막는다. 정규화는 `app.members.validation.normalize_email`이 한다.
+- 클라이언트 IP: 평문을 저장하지 않고 같은 키의 HMAC-SHA256(용도 구분 접두어 `client-ip:`)만
+  저장한다(결과 업로드 요청 횟수 제한).
 """
 
 import hashlib
@@ -62,3 +64,13 @@ def decrypt_pii(token: str) -> str:
 def email_hmac(normalized_email: str) -> str:
     key = get_settings().email_hmac_key.get_secret_value().encode("utf-8")
     return hmac.new(key, normalized_email.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+_CLIENT_IP_PREFIX = b"client-ip:"
+
+
+def client_ip_hmac(ip_address: str) -> str:
+    """IP 주소의 HMAC-SHA256 16진 값. 이메일 해시와 섞이지 않게 접두어를 붙인다."""
+    key = get_settings().email_hmac_key.get_secret_value().encode("utf-8")
+    message = _CLIENT_IP_PREFIX + ip_address.encode("utf-8")
+    return hmac.new(key, message, hashlib.sha256).hexdigest()

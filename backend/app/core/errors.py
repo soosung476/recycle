@@ -63,6 +63,16 @@ class ErrorCode(StrEnum):
     # 원본 데이터·담당 구역(스토리 ⑤)
     INVALID_NUMBER_RANGE = "INVALID_NUMBER_RANGE"
     ZONE_ASSIGNMENT_NOT_ALLOWED = "ZONE_ASSIGNMENT_NOT_ALLOWED"
+    # 결과 파일 업로드·대기 묶음(스토리 ⑥-1)
+    UNSUPPORTED_FILE_TYPE = "UNSUPPORTED_FILE_TYPE"
+    FILE_READ_ERROR = "FILE_READ_ERROR"
+    RESULT_SHEET_MISSING = "RESULT_SHEET_MISSING"
+    INVALID_HEADER = "INVALID_HEADER"
+    EMPTY_FILE = "EMPTY_FILE"
+    INVALID_PERIOD = "INVALID_PERIOD"
+    PERIOD_MISMATCH = "PERIOD_MISMATCH"
+    BATCH_NOT_FOUND = "BATCH_NOT_FOUND"
+    RATE_LIMITED = "RATE_LIMITED"
 
 
 @dataclass(frozen=True)
@@ -128,6 +138,23 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
     ErrorCode.ZONE_ASSIGNMENT_NOT_ALLOWED: ErrorSpec(
         400, "담당 구역은 사용자 역할 회원에게만 배정할 수 있습니다."
     ),
+    # 결과 파일 업로드(명세 8절 '파일 읽기'·'결과 검증'): 파일 유형 오류와 읽기 오류를 나눈다.
+    # 파일 수준 오류는 `field: file`, 기간 오류는 `row`와 `field`(period_start·period_end)를 붙인다.
+    ErrorCode.UNSUPPORTED_FILE_TYPE: ErrorSpec(400, ".xlsx 또는 .csv 파일만 올릴 수 있습니다."),
+    ErrorCode.FILE_READ_ERROR: ErrorSpec(
+        400, "파일을 읽을 수 없습니다. 손상되지 않은 XLSX 또는 UTF-8 CSV를 다시 선택하세요."
+    ),
+    ErrorCode.RESULT_SHEET_MISSING: ErrorSpec(400, "XLSX에 result 시트가 없습니다."),
+    ErrorCode.INVALID_HEADER: ErrorSpec(400, "첫 행 헤더가 결과 종류의 헤더와 다릅니다."),
+    ErrorCode.EMPTY_FILE: ErrorSpec(400, "헤더 아래에 데이터 행이 없습니다."),
+    ErrorCode.INVALID_PERIOD: ErrorSpec(
+        400, "기준 기간(period_start·period_end)이 비었거나 올바르지 않습니다."
+    ),
+    ErrorCode.PERIOD_MISMATCH: ErrorSpec(400, "파일의 기준 기간이 묶음의 기간과 다릅니다."),
+    # 없거나, 다른 관리자의 묶음이거나, 취소·만료된 묶음(존재를 드러내지 않고 모두 같은 응답)
+    ErrorCode.BATCH_NOT_FOUND: ErrorSpec(404, "업로드 묶음을 찾을 수 없습니다."),
+    # 같은 IP에서 새 묶음을 만드는 업로드는 60초에 1번(B7·T4). `Retry-After` 헤더를 붙인다.
+    ErrorCode.RATE_LIMITED: ErrorSpec(429, "업로드 요청이 너무 잦습니다. 잠시 후 다시 시도하세요."),
 }
 
 
@@ -232,6 +259,10 @@ class ConflictError(AppError):
 
 class ServiceUnavailableError(AppError):
     default_code = ErrorCode.DB_UNAVAILABLE
+
+
+class TooManyRequestsError(AppError):
+    default_code = ErrorCode.RATE_LIMITED
 
 
 # Pydantic 오류 유형 -> 화면에 보일 안내. 입력 원문은 쓰지 않는다.
@@ -381,6 +412,7 @@ def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
         403: "권한 없음",
         404: "대상 없음",
         409: "충돌",
+        429: "요청 횟수 초과(`Retry-After` 헤더: 다시 시도할 때까지 남은 초)",
         500: "서버 내부 오류(추적 ID 포함)",
         503: "DB 연결 불가",
     }
