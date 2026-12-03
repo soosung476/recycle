@@ -1,0 +1,301 @@
+"""오류 계약(명세 8절): 오류 코드표, 앱 공통 예외, 오류 응답 스키마, 예외 처리기.
+
+- 오류 응답은 `{code, message}`이고, 고칠 수 있는 오류에는 `field` 또는 `row`를 붙인다.
+- 입력 검증 실패(`RequestValidationError`)는 422 대신 400이며, 입력 원문·비밀번호를 담지 않는다.
+- 처리되지 않은 예외는 500 `{code: "INTERNAL_ERROR", message, trace_id}`만 준다
+  (`app.core.middleware.RequestContextMiddleware`가 처리하고 로그에만 상세를 남긴다).
+
+`ERROR_CATALOG`가 API 명세서의 오류 코드표다. 이후 스토리는 코드를 여기에 추가하고
+`BadRequestError`·`ConflictError` 등에 `code=`로 넘긴다. HTTP 상태는 항상 코드표에서 정한다.
+"""
+
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+
+class ErrorCode(StrEnum):
+    VALIDATION_ERROR = "VALIDATION_ERROR"
+    INVALID_DATETIME = "INVALID_DATETIME"
+    INVALID_RANGE = "INVALID_RANGE"
+    BAD_REQUEST = "BAD_REQUEST"
+    UNAUTHORIZED = "UNAUTHORIZED"
+    FORBIDDEN = "FORBIDDEN"
+    NOT_FOUND = "NOT_FOUND"
+    METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
+    CONFLICT = "CONFLICT"
+    INTERNAL_ERROR = "INTERNAL_ERROR"
+    DB_UNAVAILABLE = "DB_UNAVAILABLE"
+
+
+@dataclass(frozen=True)
+class ErrorSpec:
+    status: int
+    message: str
+
+
+ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
+    ErrorCode.VALIDATION_ERROR: ErrorSpec(400, "입력값이 올바르지 않습니다."),
+    ErrorCode.INVALID_DATETIME: ErrorSpec(400, "YYYY-MM-DD HH:mm:ss 형식으로 입력하세요."),
+    ErrorCode.INVALID_RANGE: ErrorSpec(400, "시작 시각은 종료 시각보다 앞서야 합니다."),
+    ErrorCode.BAD_REQUEST: ErrorSpec(400, "잘못된 요청입니다."),
+    ErrorCode.UNAUTHORIZED: ErrorSpec(401, "로그인이 필요합니다."),
+    ErrorCode.FORBIDDEN: ErrorSpec(403, "권한이 없습니다."),
+    ErrorCode.NOT_FOUND: ErrorSpec(404, "대상을 찾을 수 없습니다."),
+    ErrorCode.METHOD_NOT_ALLOWED: ErrorSpec(405, "허용되지 않는 요청 방식입니다."),
+    ErrorCode.CONFLICT: ErrorSpec(409, "다른 데이터와 충돌합니다."),
+    ErrorCode.INTERNAL_ERROR: ErrorSpec(
+        500, "서버에서 오류가 발생했습니다. 잠시 후 다시 시도하고, 계속되면 추적 ID를 알려 주세요."
+    ),
+    ErrorCode.DB_UNAVAILABLE: ErrorSpec(503, "DB에 연결할 수 없습니다. 잠시 후 다시 시도하세요."),
+}
+
+
+class ErrorResponse(BaseModel):
+    """모든 오류 응답의 본문. 값이 없는 선택 항목은 응답에서 뺀다."""
+
+    code: str = Field(examples=["VALIDATION_ERROR"])
+    message: str = Field(examples=["입력값이 올바르지 않습니다."])
+    field: str | None = Field(default=None, description="고칠 입력란(점으로 이은 경로)")
+    row: int | None = Field(default=None, description="고칠 파일 행 번호")
+    trace_id: str | None = Field(default=None, description="서버 내부 오류의 추적 ID")
+
+
+def error_body(
+    code: ErrorCode,
+    message: str | None = None,
+    *,
+    field: str | None = None,
+    row: int | None = None,
+    trace_id: str | None = None,
+) -> dict[str, Any]:
+    body = ErrorResponse(
+        code=code,
+        message=message or ERROR_CATALOG[code].message,
+        field=field,
+        row=row,
+        trace_id=trace_id,
+    )
+    return body.model_dump(exclude_none=True)
+
+
+def error_response(
+    code: ErrorCode,
+    message: str | None = None,
+    *,
+    field: str | None = None,
+    row: int | None = None,
+    trace_id: str | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=ERROR_CATALOG[code].status,
+        content=error_body(code, message, field=field, row=row, trace_id=trace_id),
+        headers=headers,
+    )
+
+
+class AppError(Exception):
+    """앱 공통 예외. 상태 코드는 `code`의 코드표 값을 따른다.
+
+    `ValueError`를 상속하지 않으므로 Pydantic 검증기 안에서 던져도 그대로 전파되어
+    이 처리기가 400과 `field`로 응답한다.
+    """
+
+    default_code: ErrorCode = ErrorCode.BAD_REQUEST
+
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        code: ErrorCode | None = None,
+        field: str | None = None,
+        row: int | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.code = code or self.default_code
+        expected = ERROR_CATALOG[self.default_code].status
+        if type(self) is not AppError and ERROR_CATALOG[self.code].status != expected:
+            raise ValueError(
+                f"{type(self).__name__}에는 HTTP {expected} 오류 코드만 쓸 수 있습니다."
+            )
+        self.message = message or ERROR_CATALOG[self.code].message
+        self.field = field
+        self.row = row
+        self.headers = headers
+        super().__init__(self.message)
+
+    @property
+    def status_code(self) -> int:
+        return ERROR_CATALOG[self.code].status
+
+
+class BadRequestError(AppError):
+    default_code = ErrorCode.BAD_REQUEST
+
+
+class UnauthorizedError(AppError):
+    default_code = ErrorCode.UNAUTHORIZED
+
+
+class ForbiddenError(AppError):
+    default_code = ErrorCode.FORBIDDEN
+
+
+class NotFoundError(AppError):
+    default_code = ErrorCode.NOT_FOUND
+
+
+class ConflictError(AppError):
+    default_code = ErrorCode.CONFLICT
+
+
+class ServiceUnavailableError(AppError):
+    default_code = ErrorCode.DB_UNAVAILABLE
+
+
+# Pydantic 오류 유형 -> 화면에 보일 안내. 입력 원문은 쓰지 않는다.
+_VALIDATION_MESSAGES: dict[str, str] = {
+    "missing": "필수 입력값입니다.",
+    "json_invalid": "요청 본문이 올바른 JSON이 아닙니다.",
+    "model_attributes_type": "요청 본문 형식이 올바르지 않습니다.",
+    "dict_type": "요청 본문 형식이 올바르지 않습니다.",
+    "extra_forbidden": "허용되지 않는 항목입니다.",
+    "string_type": "문자열을 입력하세요.",
+    "string_too_short": "{min_length}자 이상 입력하세요.",
+    "string_too_long": "{max_length}자 이하로 입력하세요.",
+    "string_pattern_mismatch": "형식이 올바르지 않습니다.",
+    "int_type": "정수를 입력하세요.",
+    "int_parsing": "정수를 입력하세요.",
+    "int_from_float": "정수를 입력하세요.",
+    "float_type": "숫자를 입력하세요.",
+    "float_parsing": "숫자를 입력하세요.",
+    "bool_type": "true 또는 false를 입력하세요.",
+    "bool_parsing": "true 또는 false를 입력하세요.",
+    "greater_than": "{gt}보다 커야 합니다.",
+    "greater_than_equal": "{ge} 이상이어야 합니다.",
+    "less_than": "{lt}보다 작아야 합니다.",
+    "less_than_equal": "{le} 이하여야 합니다.",
+    "literal_error": "허용되지 않는 값입니다.",
+    "enum": "허용되지 않는 값입니다.",
+    "list_type": "목록 형식으로 입력하세요.",
+    "too_short": "항목이 너무 적습니다.",
+    "too_long": "항목이 너무 많습니다.",
+}
+_LOCATION_PREFIXES = {"body", "query", "path", "header", "cookie"}
+# `field` 경로에 넣는 조각: 필드명·별칭(헤더의 `-` 포함)과 목록 인덱스만.
+_FIELD_SEGMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
+
+
+def field_path(loc: Any) -> str | None:
+    """검증 오류 위치를 `items.0.qty` 같은 경로로 바꾼다(맨 앞 `body`·`query` 등은 뺌).
+
+    사전(dict) 필드의 키는 사용자 입력이므로, 이름 형식이 아닌 조각을 만나면 그 앞에서 자른다.
+    이름 형식의 키(예: `memo`)는 걸러 낼 수 없으므로 요청 모델에는 자유 키 사전 필드를 두지 않는다.
+    """
+    parts = list(loc or ())
+    if parts and parts[0] in _LOCATION_PREFIXES:
+        parts = parts[1:]
+    path: list[str] = []
+    for part in parts:
+        if isinstance(part, int) or (isinstance(part, str) and _FIELD_SEGMENT.fullmatch(part)):
+            path.append(str(part))
+        else:
+            break
+    return ".".join(path) or None
+
+
+def validation_error_body(errors: list[dict[str, Any]]) -> dict[str, Any]:
+    """첫 번째 검증 오류를 `{code, message, field}`로 바꾼다(입력 원문 `input`은 버림)."""
+    if not errors:
+        return error_body(ErrorCode.VALIDATION_ERROR)
+    error = errors[0]
+    error_type = str(error.get("type", ""))
+    field = field_path(error.get("loc")) if error_type != "json_invalid" else None
+
+    code_name = error_type.upper()
+    if code_name in ErrorCode.__members__:
+        # 앱이 PydanticCustomError(<코드 소문자>, <안내>)로 낸 오류(예: invalid_datetime)
+        return error_body(ErrorCode(code_name), str(error.get("msg")), field=field)
+
+    ctx = error.get("ctx") or {}
+    if error_type in {"value_error", "assertion_error"} and "error" in ctx:
+        # 개발자가 검증기에서 쓴 안내 문구(입력값을 넣지 말 것)
+        message = str(ctx["error"])
+    else:
+        template = _VALIDATION_MESSAGES.get(
+            error_type, ERROR_CATALOG[ErrorCode.VALIDATION_ERROR].message
+        )
+        try:
+            message = template.format(**ctx)
+        except (KeyError, IndexError):
+            message = ERROR_CATALOG[ErrorCode.VALIDATION_ERROR].message
+    return error_body(ErrorCode.VALIDATION_ERROR, message, field=field)
+
+
+async def _request_validation_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    body = validation_error_body(list(exc.errors()))
+    return JSONResponse(status_code=400, content=body)
+
+
+async def _app_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AppError)
+    return error_response(exc.code, exc.message, field=exc.field, row=exc.row, headers=exc.headers)
+
+
+# 코드표에 없는 상태(예: 413·415)를 Starlette가 낼 때 쓰는 코드. 상태는 원래 값을 그대로 둔다.
+HTTP_ERROR_CODE = "HTTP_ERROR"
+HTTP_ERROR_MESSAGE = "요청을 처리할 수 없습니다."
+
+_HTTP_STATUS_CODES = {
+    400: ErrorCode.BAD_REQUEST,
+    401: ErrorCode.UNAUTHORIZED,
+    403: ErrorCode.FORBIDDEN,
+    404: ErrorCode.NOT_FOUND,
+    405: ErrorCode.METHOD_NOT_ALLOWED,
+    409: ErrorCode.CONFLICT,
+}
+
+
+async def _http_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+    """Starlette·FastAPI `HTTPException`(없는 경로 404, 405 등)도 같은 오류 형식으로 바꾼다."""
+    assert isinstance(exc, StarletteHTTPException)
+    code = _HTTP_STATUS_CODES.get(exc.status_code)
+    if code is None:
+        content = {"code": HTTP_ERROR_CODE, "message": HTTP_ERROR_MESSAGE}
+        return JSONResponse(status_code=exc.status_code, content=content, headers=exc.headers)
+    return JSONResponse(status_code=exc.status_code, content=error_body(code), headers=exc.headers)
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(RequestValidationError, _request_validation_handler)
+    app.add_exception_handler(AppError, _app_error_handler)
+    app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+
+
+def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
+    """라우트 `responses=`에 쓰는 OpenAPI 오류 응답 정의.
+
+    예: `responses=error_responses(401, 403)`
+    """
+    descriptions = {
+        400: "입력 검증 실패",
+        401: "미인증·로그인 만료",
+        403: "권한 없음",
+        404: "대상 없음",
+        409: "충돌",
+        500: "서버 내부 오류(추적 ID 포함)",
+        503: "DB 연결 불가",
+    }
+    return {
+        status: {"model": ErrorResponse, "description": descriptions.get(status, "오류")}
+        for status in statuses
+    }

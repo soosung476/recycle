@@ -1,0 +1,72 @@
+[project]
+name = "recycle-backend"
+version = "0.1.0"
+description = "재활용 수거함 수거 우선순위 웹앱 백엔드 (FastAPI)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.14",
+    "apscheduler>=3.11,<4",
+    "cryptography>=44",
+    "fastapi>=0.115",
+    "gunicorn>=23",
+    "openpyxl>=3.1",
+    "pwdlib[argon2]>=0.2",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7",
+    "pyjwt>=2.10",
+    "pymysql>=1.1",
+    "python-dotenv>=1.0",
+    "python-multipart>=0.0.20",
+    "sqlalchemy>=2.0,<3",
+    "uvicorn>=0.34",
+    "uvicorn-worker>=0.3",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "pytest>=8.3",
+    "pytest-cov>=6",
+    "ruff>=0.9",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle 오류
+    "W",   # pycodestyle 경고
+    "F",   # pyflakes
+    "I",   # import 정렬
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "SIM", # flake8-simplify
+    "C4",  # flake8-comprehensions
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+# backend/alembic/ 폴더 때문에 alembic 패키지를 로컬 모듈로 오인하지 않게 한다.
+known-third-party = ["alembic"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+filterwarnings = [
+    # Starlette 1.x TestClient는 httpx 대신 httpx2를 권장한다. 명세(R-1)가 개발 의존성으로 httpx를
+    # 정했으므로 이 경고 하나만 무시한다(테스트 동작에는 영향 없음).
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["app"]
