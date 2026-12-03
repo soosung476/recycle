@@ -1,87 +1,156 @@
 import { useId, useState, type FormEvent } from 'react';
-import type { ApiError } from '../../api/types';
+import { Link, useLocation } from 'react-router';
+import { isTransientError } from '../../api/errors';
+import type { ApiError, AuthSession } from '../../api/types';
 import { useAppDispatch } from '../../app/hooks';
-import { Brand } from '../../components/layout/Header';
-import type { Area } from '../../routes/paths';
-import { login } from './authThunks';
+import { ErrorNotice } from '../../components/ErrorNotice';
+import { FormAlert } from '../../components/form/FormAlert';
+import { FormField } from '../../components/form/FormField';
+import {
+  clientFormErrors,
+  emptyFormErrors,
+  REQUEST_FAILED_MESSAGE,
+  type FieldErrors,
+} from '../../components/form/formErrors';
+import { useFormValues } from '../../components/form/useFormValues';
+import { AuthCardLayout } from '../../components/layout/AuthCardLayout';
+import { SIGNUP_PATH, type Area } from '../../routes/paths';
+import { normalizeLoginId, VALIDATION_MESSAGES } from '../account/validation';
+import { completeLogin, login } from './authThunks';
+import { LOGIN_NOTICE_MESSAGES, loginNoticeFromState } from './loginNotice';
 
-/** 계정 존재·상태를 드러내지 않는 공통 문구 */
+/** 계정 존재·상태·영역을 드러내지 않는 공통 문구 */
 export const LOGIN_FAILED_MESSAGE = '아이디 또는 비밀번호가 올바르지 않습니다.';
-export const LOGIN_UNAVAILABLE_MESSAGE = '로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+export const LOGIN_LOCK_NOTICE = '같은 아이디로 5회 실패하면 15분 동안 로그인할 수 없습니다.';
+export const ADMIN_ONLY_NOTICE = '관리자 계정만 로그인할 수 있습니다.';
+export const ADMIN_TEMPORARY_PASSWORD_NOTICE =
+  '비밀번호를 잊었다면 상위 관리자에게 임시 비밀번호 발급을 요청해 주세요. 임시 비밀번호로 로그인하면 새 비밀번호를 정해야 합니다.';
+/** 로그인은 됐지만 권한·메뉴 조회가 실패했을 때(R-9) */
+export const MENU_LOAD_FAILED_MESSAGE = '메뉴 정보를 불러오지 못했습니다.';
 
-function failureMessage(error: ApiError): string {
+type LoginField = 'login_id' | 'password';
+
+function loginFailureMessage(error: ApiError): string {
   // 4xx는 사유와 관계없이 같은 문구를 쓴다. 응답을 못 받았거나 서버 오류면 다시 시도를 안내한다.
-  return error.status >= 400 && error.status < 500
-    ? LOGIN_FAILED_MESSAGE
-    : LOGIN_UNAVAILABLE_MESSAGE;
+  return isTransientError(error) ? REQUEST_FAILED_MESSAGE : LOGIN_FAILED_MESSAGE;
 }
 
 /**
- * 최소 로그인 화면(R-9). 상세 입력 검증·문구·잠금 안내는 S2에서 한다.
- * 성공하면 인증 상태가 되고, 로그인 라우트가 역할별 첫 화면으로 보낸다.
+ * 로그인 화면(R-4). 사용자(`/login`)와 관리자(`/admin/login`)가 영역별 API를 따로 쓴다.
+ * 성공하면 인증 상태가 되고, 로그인 라우트가 첫 화면(임시 비밀번호면 변경 화면)으로 보낸다.
  */
 export function LoginPage({ area }: { area: Area }) {
   const dispatch = useAppDispatch();
-  const [loginId, setLoginId] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const location = useLocation();
+  const notice = loginNoticeFromState(location.state);
+  const {
+    bind,
+    clear,
+    errors,
+    formRef,
+    setErrors,
+    setSubmitting,
+    submitting,
+    values,
+  } = useFormValues<LoginField>({ login_id: '', password: '' });
+  const [pendingSession, setPendingSession] = useState<AuthSession | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const idPrefix = useId();
-  const title = area === 'admin' ? '관리자 로그인' : '로그인';
+  const titleId = `${idPrefix}-title`;
+  const isAdmin = area === 'admin';
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || retrying) return;
+    setPendingSession(null);
+
+    const loginId = normalizeLoginId(values.login_id);
+    const password = values.password;
+    const fieldErrors: FieldErrors<LoginField> = {};
+    if (loginId === '') fieldErrors.login_id = VALIDATION_MESSAGES.loginIdRequired;
+    if (password === '') fieldErrors.password = VALIDATION_MESSAGES.passwordRequired;
+    if (Object.keys(fieldErrors).length > 0) {
+      clear(['password']);
+      setErrors(clientFormErrors(fieldErrors));
+      return;
+    }
+
+    setErrors(emptyFormErrors());
     setSubmitting(true);
-    setError(null);
-    const outcome = await dispatch(login({ login_id: loginId, password }));
+    const outcome = await dispatch(login({ login_id: loginId, password }, area));
     if (outcome.ok) return;
-    setPassword('');
-    setError(failureMessage(outcome.error));
+    clear(['password']);
     setSubmitting(false);
+    if (outcome.stage === 'permissions') {
+      setPendingSession(outcome.session);
+      return;
+    }
+    setErrors({ fields: {}, general: loginFailureMessage(outcome.error) });
+  }
+
+  async function handleRetry() {
+    if (!pendingSession || retrying) return;
+    setRetrying(true);
+    const outcome = await dispatch(completeLogin(pendingSession));
+    if (outcome.ok) return;
+    setRetrying(false);
   }
 
   return (
-    <div className="standalone">
-      <header className="app-header">
-        <Brand />
-      </header>
-      <main className="standalone__main">
-        <section className="login-card" aria-labelledby={`${idPrefix}-title`}>
-          <h1 id={`${idPrefix}-title`}>{title}</h1>
-          <form className="login-form" onSubmit={(event) => void handleSubmit(event)} noValidate>
-            <div className="form-field">
-              <label htmlFor={`${idPrefix}-login-id`}>아이디</label>
-              <input
-                id={`${idPrefix}-login-id`}
-                name="login_id"
-                autoComplete="username"
-                value={loginId}
-                onChange={(event) => setLoginId(event.target.value)}
-              />
-            </div>
-            <div className="form-field">
-              <label htmlFor={`${idPrefix}-password`}>비밀번호</label>
-              <input
-                id={`${idPrefix}-password`}
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </div>
-            {error && (
-              <p role="alert" className="form-error">
-                {error}
-              </p>
-            )}
-            <button type="submit" className="button" disabled={submitting}>
-              로그인
-            </button>
-          </form>
-        </section>
-      </main>
-    </div>
+    <AuthCardLayout size="login" variant={isAdmin ? 'admin' : 'default'} labelledBy={titleId}>
+      <h1 id={titleId}>{isAdmin ? '관리자 로그인' : '로그인'}</h1>
+      {isAdmin && <p className="auth-card__lead">{ADMIN_ONLY_NOTICE}</p>}
+      {notice && (
+        <p role="status" className="form-notice">
+          {LOGIN_NOTICE_MESSAGES[notice]}
+        </p>
+      )}
+      {pendingSession ? (
+        <ErrorNotice
+          message={MENU_LOAD_FAILED_MESSAGE}
+          onRetry={() => void handleRetry()}
+          retrying={retrying}
+        />
+      ) : (
+        <FormAlert errors={errors} />
+      )}
+      <form
+        ref={formRef}
+        className="auth-form"
+        onSubmit={(event) => void handleSubmit(event)}
+        noValidate
+      >
+        <FormField
+          id={`${idPrefix}-login-id`}
+          label="아이디"
+          autoComplete="username"
+          error={errors.fields.login_id}
+          {...bind('login_id')}
+        />
+        <FormField
+          id={`${idPrefix}-password`}
+          label="비밀번호"
+          type="password"
+          autoComplete="current-password"
+          error={errors.fields.password}
+          {...bind('password')}
+        />
+        <button
+          type="submit"
+          className="button button--block"
+          disabled={submitting || retrying}
+        >
+          {isAdmin ? '관리자 로그인' : '로그인'}
+        </button>
+      </form>
+      <p className="auth-card__note">{LOGIN_LOCK_NOTICE}</p>
+      {isAdmin ? (
+        <p className="auth-card__note">{ADMIN_TEMPORARY_PASSWORD_NOTICE}</p>
+      ) : (
+        <p className="auth-card__links">
+          계정이 없으신가요? <Link to={SIGNUP_PATH}>회원 가입</Link>
+        </p>
+      )}
+    </AuthCardLayout>
   );
 }

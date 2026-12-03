@@ -1,9 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { act } from 'react';
 import { describe, expect, it } from 'vitest';
 import { api } from '../api/api';
+import { AUTH_PATHS } from '../api/config';
+import { LOGIN_NOTICE_MESSAGES } from '../features/auth/loginNotice';
 import { mockDb } from '../mocks/db';
 import { adminMenus, mockSuperAdmin, mockUser } from '../mocks/fixtures';
+import { apiUrl } from '../mocks/handlers';
 import { server } from '../mocks/server';
 import { forbiddenProbeHandler, probeApi } from '../test/probeApi';
 import { renderApp, waitForPath } from '../test/renderApp';
@@ -24,6 +28,11 @@ describe('갱신 실패 시 로그인 화면 이동(R-5)', () => {
     expect(mockDb.callCount('refresh')).toBe(1);
     expect(store.getState().auth).toMatchObject({ status: 'unauthenticated', user: null });
     expect(store.getState().api.queries).toEqual({});
+    // 로그인 화면은 세션 만료 안내를 보인다(R-4 ⑥).
+    expect(await screen.findByText(LOGIN_NOTICE_MESSAGES['session-expired'])).toHaveAttribute(
+      'role',
+      'status',
+    );
   });
 
   it('관리자 영역에서 refresh가 401이면 /admin/login으로 이동하고, 다시 로그인하면 원래 경로가 아닌 첫 화면으로 간다', async () => {
@@ -39,13 +48,67 @@ describe('갱신 실패 시 로그인 화면 이동(R-5)', () => {
 
     await waitForPath(router, '/admin/login');
     expect(store.getState().auth.status).toBe('unauthenticated');
+    expect(await screen.findByText(LOGIN_NOTICE_MESSAGES['session-expired'])).toBeInTheDocument();
 
     await user.type(await screen.findByLabelText('아이디'), mockSuperAdmin.user.login_id);
     await user.type(screen.getByLabelText('비밀번호'), mockSuperAdmin.password);
-    await user.click(screen.getByRole('button', { name: '로그인' }));
+    await user.click(screen.getByRole('button', { name: '관리자 로그인' }));
 
     await waitForPath(router, '/admin/dashboard');
   });
+
+  it('직접 로그아웃하면 세션 만료 안내를 보이지 않는다', async () => {
+    mockDb.signIn(mockUser);
+    const { router, user } = renderApp('/dashboard');
+    await screen.findByRole('heading', { name: '대시보드' });
+
+    await user.click(screen.getByRole('button', { name: '로그아웃' }));
+
+    await waitForPath(router, '/login');
+    await screen.findByRole('heading', { name: '로그인' });
+    expect(screen.queryByText(LOGIN_NOTICE_MESSAGES['session-expired'])).not.toBeInTheDocument();
+  });
+});
+
+describe('갱신 일시 오류 시 세션 유지(R-10)', () => {
+  it.each([
+    ['네트워크 오류', 'NETWORK_ERROR', () => HttpResponse.error()],
+    ['500', 'SERVER_ERROR', () => new HttpResponse(null, { status: 500 })],
+  ])(
+    '보호 API 401 뒤 refresh가 %s이면 로그인 화면으로 가지 않고 원래 요청만 %s로 실패한다',
+    async (_label, code, resolver) => {
+      mockDb.signIn(mockUser);
+      const { router, store } = renderApp('/dashboard');
+      await screen.findByRole('heading', { name: '대시보드' });
+      mockDb.expireAccessToken();
+      server.use(
+        http.post(apiUrl(AUTH_PATHS.refresh), () => {
+          mockDb.recordCall('refresh');
+          return resolver();
+        }),
+      );
+
+      let error: unknown;
+      await act(async () => {
+        const result = await store.dispatch(
+          api.endpoints.me.initiate(undefined, { forceRefetch: true, subscribe: false }),
+        );
+        error = result.error;
+      });
+
+      expect(error).toMatchObject({ code });
+      expect(mockDb.callCount('refresh')).toBe(1);
+      // 로그인 화면 이동이 일어나지 않을 시간을 준 뒤 확인한다.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(router.state.location.pathname).toBe('/dashboard');
+      expect(screen.getByRole('heading', { name: '대시보드' })).toBeInTheDocument();
+      expect(store.getState().auth).toMatchObject({
+        status: 'authenticated',
+        user: { login_id: mockUser.user.login_id },
+      });
+      expect(screen.getByRole('navigation', { name: '주 메뉴' })).toBeInTheDocument();
+    },
+  );
 });
 
 describe('403 시 권한·메뉴 재조회(R-6)', () => {

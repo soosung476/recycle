@@ -34,6 +34,30 @@ function defaultMessage(code: string): string {
   return DEFAULT_MESSAGES[code] ?? DEFAULT_MESSAGES[CLIENT_ERROR_CODES.unknown];
 }
 
+/**
+ * 응답을 받지 못했거나(네트워크) 서버 내부 오류(5xx)인지. 입력값을 고칠 수 있는 오류가 아니므로
+ * 화면은 입력란 오류 대신 다시 시도를 안내하고, 토큰 갱신이 이렇게 실패하면 세션을 유지한다.
+ */
+export function isTransientError(error: Pick<ApiError, 'status'>): boolean {
+  return error.status === NO_RESPONSE_STATUS || error.status >= 500;
+}
+
+/**
+ * 일시적 오류를 클라이언트 code(NETWORK_ERROR·SERVER_ERROR)로 맞춘다. 추적 ID는 남긴다.
+ * 일시적 오류가 아니면 그대로 돌려준다.
+ */
+export function toTransientClientError(error: ApiError): ApiError {
+  if (error.status === NO_RESPONSE_STATUS) return networkError();
+  if (error.status < 500) return error;
+  const normalized: ApiError = {
+    status: error.status,
+    code: CLIENT_ERROR_CODES.server,
+    message: defaultMessage(CLIENT_ERROR_CODES.server),
+  };
+  if (error.trace_id) normalized.trace_id = error.trace_id;
+  return normalized;
+}
+
 function codeForStatus(status: number): string {
   if (status >= 500) return CLIENT_ERROR_CODES.server;
   switch (status) {

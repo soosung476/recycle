@@ -1,4 +1,4 @@
-import { isAdminRole, type MenuNode, type Role } from '../api/types';
+import { isAdminRole, type AuthUser, type MenuNode, type Role } from '../api/types';
 
 export type Area = 'user' | 'admin';
 
@@ -6,12 +6,21 @@ export const USER_HOME_PATH = '/';
 export const ADMIN_HOME_PATH = '/admin/dashboard';
 export const USER_LOGIN_PATH = '/login';
 export const ADMIN_LOGIN_PATH = '/admin/login';
+/** 미인증 사용자 전용 회원 가입(메뉴 아님) */
+export const SIGNUP_PATH = '/signup';
+/** 임시 비밀번호 계정의 강제 변경 화면(메뉴 아님, A15) */
+export const CHANGE_REQUIRED_PATH = '/password/change-required';
+
+export const USER_PROFILE_PATH = '/me';
+export const USER_PASSWORD_PATH = '/me/password';
+export const ADMIN_PROFILE_PATH = '/admin/me';
+export const ADMIN_PASSWORD_PATH = '/admin/me/password';
 
 /**
- * 앱이 아는 메뉴 화면 경로. 실제 화면은 S2 이후에 만들고 지금은 '준비 중' 화면을 보여 준다.
+ * 앱이 아는 메뉴 화면 경로. 실제 화면이 아직 없는 경로는 '준비 중' 화면을 보여 준다.
  * 여기에 있는 경로라도 권한 메뉴에 없으면 403, 여기에 없는 경로는 404다.
  */
-export const USER_MENU_PATHS = ['/dashboard', '/bins', '/me', '/me/password'] as const;
+export const USER_MENU_PATHS = ['/dashboard', '/bins', USER_PROFILE_PATH, USER_PASSWORD_PATH] as const;
 export const ADMIN_MENU_PATHS = [
   '/admin/dashboard',
   '/admin/bins',
@@ -20,14 +29,33 @@ export const ADMIN_MENU_PATHS = [
   '/admin/raw-data',
   '/admin/members',
   '/admin/permissions',
+  ADMIN_PROFILE_PATH,
+  ADMIN_PASSWORD_PATH,
 ] as const;
+
+export function areaForRole(role: Role): Area {
+  return isAdminRole(role) ? 'admin' : 'user';
+}
 
 export function homePathFor(role: Role): string {
   return isAdminRole(role) ? ADMIN_HOME_PATH : USER_HOME_PATH;
 }
 
+/** 로그인 직후·로그인 상태로 공개 화면에 왔을 때 갈 곳: 임시 비밀번호 계정은 강제 변경 화면(R-4 ⑦) */
+export function landingPathFor(user: Pick<AuthUser, 'role' | 'must_change_password'>): string {
+  return user.must_change_password ? CHANGE_REQUIRED_PATH : homePathFor(user.role);
+}
+
 export function loginPathFor(area: Area): string {
   return area === 'admin' ? ADMIN_LOGIN_PATH : USER_LOGIN_PATH;
+}
+
+export function profilePathFor(area: Area): string {
+  return area === 'admin' ? ADMIN_PROFILE_PATH : USER_PROFILE_PATH;
+}
+
+export function passwordPathFor(area: Area): string {
+  return area === 'admin' ? ADMIN_PASSWORD_PATH : USER_PASSWORD_PATH;
 }
 
 /** 권한 메뉴(상위·하위)에서 경로가 같은 메뉴를 찾는다. */

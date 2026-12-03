@@ -10,9 +10,20 @@ export function resolveApiBaseUrl(value: string | undefined): string {
 export const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
 
 export const AUTH_PATHS = {
+  /** 사용자 로그인: user 역할만 허용한다. */
   login: '/api/v1/auth/login',
+  /** 관리자 로그인: 관리자 역할만 허용한다. */
+  adminLogin: '/api/v1/admin/auth/login',
+  signup: '/api/v1/auth/signup',
   me: '/api/v1/auth/me',
   refresh: '/api/v1/auth/refresh',
   logout: '/api/v1/auth/logout',
   permissions: '/api/v1/auth/permissions',
+} as const;
+
+/** 내 정보·비밀번호 API(로그인한 본인만) */
+export const ACCOUNT_PATHS = {
+  profile: '/api/v1/me',
+  password: '/api/v1/me/password',
+  temporaryPassword: '/api/v1/me/password/temporary',
 } as const;

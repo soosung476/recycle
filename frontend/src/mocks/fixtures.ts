@@ -1,12 +1,22 @@
 /**
  * MSW 목 픽스처. 계정 값은 개발·테스트 전용이며 실제 비밀값이 아니다.
- * 메뉴 구성은 S2 전 와이어프레임 검토에서 바뀔 수 있다.
+ * 목 서버(db.ts)는 이 값을 복사해 메모리에서 바꾸므로 픽스처 객체 자체는 바뀌지 않는다.
  */
-import type { AuthUser, MenuNode, Role } from '../api/types';
+import type { AccountStatus, AuthUser, MenuNode, RegisteredVia, Role } from '../api/types';
+
+export interface MockAccountProfile {
+  email: string;
+  phone: string | null;
+  status: AccountStatus;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  created_at: string;
+  registered_via: RegisteredVia;
+}
 
 export interface MockAccount {
   user: AuthUser;
   password: string;
+  profile: MockAccountProfile;
 }
 
 export const mockSuperAdmin: MockAccount = {
@@ -18,6 +28,13 @@ export const mockSuperAdmin: MockAccount = {
     must_change_password: false,
   },
   password: 'mock-admin-pass',
+  profile: {
+    email: 'superadmin@mock.example',
+    phone: null,
+    status: 'active',
+    created_at: '2026-12-01 09:00:00',
+    registered_via: 'admin',
+  },
 };
 
 export const mockUser: MockAccount = {
@@ -29,9 +46,59 @@ export const mockUser: MockAccount = {
     must_change_password: false,
   },
   password: 'mock-user-pass',
+  profile: {
+    email: 'user01@mock.example',
+    phone: '01012345678',
+    status: 'active',
+    created_at: '2026-12-02 10:30:00',
+    registered_via: 'self',
+  },
 };
 
-export const mockAccounts: readonly MockAccount[] = [mockSuperAdmin, mockUser];
+/** 관리자가 임시 비밀번호를 발급한 사용자(must_change_password, A15) */
+export const mockTempUser: MockAccount = {
+  user: {
+    id: 'mock-user-0003',
+    login_id: 'mock-temp01',
+    display_name: '목업 임시 비밀번호 사용자',
+    role: 'user',
+    must_change_password: true,
+  },
+  password: 'mock-temp-pass',
+  profile: {
+    email: 'temp01@mock.example',
+    phone: null,
+    status: 'active',
+    created_at: '2026-12-02 11:00:00',
+    registered_via: 'admin',
+  },
+};
+
+/** 일반 관리자 */
+export const mockAdmin: MockAccount = {
+  user: {
+    id: 'mock-user-0004',
+    login_id: 'mock-admin01',
+    display_name: '목업 일반 관리자',
+    role: 'admin',
+    must_change_password: false,
+  },
+  password: 'mock-admin01-pass',
+  profile: {
+    email: 'admin01@mock.example',
+    phone: '0212345678',
+    status: 'active',
+    created_at: '2026-12-01 09:30:00',
+    registered_via: 'admin',
+  },
+};
+
+export const mockAccounts: readonly MockAccount[] = [
+  mockSuperAdmin,
+  mockUser,
+  mockTempUser,
+  mockAdmin,
+];
 
 const ALL_ACTIONS: MenuNode['actions'] = [
   'read',
@@ -64,6 +131,10 @@ export const adminMenus: MenuNode[] = [
   group('admin-system', '시스템', [
     leaf('admin-members', '회원 관리', '/admin/members', ALL_ACTIONS),
     leaf('admin-permissions', '권한·메뉴 관리', '/admin/permissions', ['read', 'update']),
+  ]),
+  group('admin-account', '내 계정', [
+    leaf('admin-me', '내 정보', '/admin/me', ['read', 'update']),
+    leaf('admin-password', '비밀번호 변경', '/admin/me/password', ['update']),
   ]),
 ];
 

@@ -13,7 +13,7 @@ import {
   type AuthState,
 } from '../features/auth/authSlice';
 import { API_BASE_URL, AUTH_PATHS } from './config';
-import { CLIENT_ERROR_CODES, normalizeError } from './errors';
+import { CLIENT_ERROR_CODES, normalizeError, toTransientClientError } from './errors';
 import type { ApiError, PermissionsResponse, RefreshResponse } from './types';
 
 export type AppBaseQuery = BaseQueryFn<
@@ -51,6 +51,8 @@ export function createBaseQuery(options: BaseQueryOptions = {}): AppBaseQuery {
 /** 401이어도 토큰 갱신을 시도하지 않는 인증 API */
 const REFRESH_EXEMPT_PATHS: ReadonlySet<string> = new Set([
   AUTH_PATHS.login,
+  AUTH_PATHS.adminLogin,
+  AUTH_PATHS.signup,
   AUTH_PATHS.refresh,
   AUTH_PATHS.logout,
 ]);
@@ -59,6 +61,8 @@ const REFRESH_EXEMPT_PATHS: ReadonlySet<string> = new Set([
 const PERMISSION_RELOAD_EXEMPT_PATHS: ReadonlySet<string> = new Set([
   AUTH_PATHS.permissions,
   AUTH_PATHS.login,
+  AUTH_PATHS.adminLogin,
+  AUTH_PATHS.signup,
   AUTH_PATHS.refresh,
   AUTH_PATHS.logout,
 ]);
@@ -96,13 +100,32 @@ function invalidResponse(status: number): ApiError {
   };
 }
 
+/** refresh가 이 상태로 실패하면 리프레시 토큰이 더는 유효하지 않으므로 세션을 끝낸다. */
+export function isSessionEndingRefreshStatus(status: number): boolean {
+  return status === 401 || status === 403;
+}
+
+/**
+ * 처음 401을 받은 요청의 AbortSignal과 무관한 요청 컨텍스트(R-11).
+ * 그 요청이 취소돼도(resetApiState·구독 해제·직접 abort) 함께 기다리는 갱신은 끝까지 진행된다.
+ */
+function detachedApi(api: BaseQueryApi): BaseQueryApi {
+  const controller = new AbortController();
+  return {
+    ...api,
+    signal: controller.signal,
+    abort: (reason?: string) => controller.abort(reason),
+  };
+}
+
 /**
  * 세션 처리를 덧씌운 baseQuery.
  *
  * - 401(A7·A9): 보호 API가 401을 받으면 `/auth/refresh`를 한 번만(single-flight) 호출하고
- *   성공하면 원래 요청을 1회 재시도한다. 실패하면 인증 상태와 API 캐시를 비운다
- *   (화면은 라우트 가드가 현재 영역의 로그인 화면으로 보낸다).
- *   login·refresh·logout의 401은 갱신 대상이 아니다.
+ *   성공하면 원래 요청을 1회 재시도한다. login·admin login·signup·refresh·logout의 401은 갱신 대상이 아니다.
+ *   - refresh가 401·403이면 인증 상태와 API 캐시를 비운다(화면은 라우트 가드가 로그인 화면으로 보낸다).
+ *   - refresh가 네트워크 오류·5xx이면 세션을 유지하고, 원래 요청은 NETWORK_ERROR·SERVER_ERROR로 실패한다(R-10).
+ *   - refresh는 처음 401을 받은 요청의 취소 신호와 분리된 독립 요청이다(R-11).
  * - 403(G7): permissions 외 API가 403을 받으면 권한·메뉴를 한 번 다시 받아 상태를 갱신한다.
  * - `/auth/refresh` 호출(자동 갱신 예약 포함)도 같은 single-flight를 탄다.
  */
@@ -110,30 +133,41 @@ export function withSessionHandling(baseQuery: AppBaseQuery): AppBaseQuery {
   let refreshInFlight: Promise<AppQueryResult> | null = null;
   // 갱신이 끝날 때마다 1씩 늘린다. 요청을 보낸 뒤 다른 요청이 이미 갱신을 끝냈는지 판단한다.
   let refreshGeneration = 0;
-  let lastRefreshSucceeded = false;
+  let lastRefreshResult: AppQueryResult | null = null;
   let permissionsInFlight: Promise<void> | null = null;
+
+  async function performRefresh(api: BaseQueryApi, extraOptions: object): Promise<AppQueryResult> {
+    const result = await baseQuery(
+      { url: AUTH_PATHS.refresh, method: 'POST' },
+      detachedApi(api),
+      extraOptions,
+    );
+    if (!result.error && isRefreshResponse(result.data)) {
+      api.dispatch(accessExpiryUpdated(result.data.access_expires_at));
+      return result;
+    }
+    if (result.error && isSessionEndingRefreshStatus(result.error.status)) {
+      api.dispatch(sessionCleared('expired'));
+      return result;
+    }
+    // 네트워크 오류·5xx·그 밖의 실패: 세션은 그대로 두고 오류만 돌려준다.
+    const error = result.error
+      ? toTransientClientError(result.error)
+      : invalidResponse(result.meta?.response?.status ?? 0);
+    return { error, meta: result.meta };
+  }
 
   function refreshOnce(api: BaseQueryApi, extraOptions: object): Promise<AppQueryResult> {
     if (!refreshInFlight) {
-      refreshInFlight = (async (): Promise<AppQueryResult> => {
-        const result = await baseQuery(
-          { url: AUTH_PATHS.refresh, method: 'POST' },
-          api,
-          extraOptions,
-        );
-        if (!result.error && isRefreshResponse(result.data)) {
-          lastRefreshSucceeded = true;
-          api.dispatch(accessExpiryUpdated(result.data.access_expires_at));
+      refreshInFlight = performRefresh(api, extraOptions)
+        .then((result) => {
+          lastRefreshResult = result;
           return result;
-        }
-        lastRefreshSucceeded = false;
-        api.dispatch(sessionCleared('expired'));
-        if (result.error) return result;
-        return { error: invalidResponse(result.meta?.response?.status ?? 0), meta: result.meta };
-      })().finally(() => {
-        refreshInFlight = null;
-        refreshGeneration += 1;
-      });
+        })
+        .finally(() => {
+          refreshInFlight = null;
+          refreshGeneration += 1;
+        });
     }
     return refreshInFlight;
   }
@@ -164,16 +198,22 @@ export function withSessionHandling(baseQuery: AppBaseQuery): AppBaseQuery {
     let result = await baseQuery(args, api, extraOptions);
 
     if (result.error?.status === 401 && !REFRESH_EXEMPT_PATHS.has(path)) {
-      let refreshed: boolean;
+      let refreshResult: AppQueryResult;
       if (refreshInFlight) {
-        refreshed = !(await refreshInFlight).error;
-      } else if (refreshGeneration !== generationAtStart) {
-        // 이 요청이 나간 뒤 다른 요청이 이미 갱신을 끝냈다.
-        refreshed = lastRefreshSucceeded;
+        refreshResult = await refreshInFlight;
+      } else if (refreshGeneration !== generationAtStart && lastRefreshResult) {
+        // 이 요청이 나간 뒤 다른 요청이 이미 갱신을 끝냈다. 그 결과를 따른다.
+        refreshResult = lastRefreshResult;
       } else {
-        refreshed = !(await refreshOnce(api, extraOptions)).error;
+        refreshResult = await refreshOnce(api, extraOptions);
       }
-      if (refreshed) result = await baseQuery(args, api, extraOptions);
+
+      if (!refreshResult.error) {
+        result = await baseQuery(args, api, extraOptions);
+      } else if (!isSessionEndingRefreshStatus(refreshResult.error.status)) {
+        // 갱신이 일시적으로 실패했다. 세션은 유지하고 원래 요청을 그 오류로 실패시킨다.
+        result = { error: refreshResult.error, meta: result.meta };
+      }
     }
 
     if (

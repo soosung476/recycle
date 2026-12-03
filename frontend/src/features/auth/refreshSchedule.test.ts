@@ -1,13 +1,24 @@
+import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AUTH_PATHS } from '../../api/config';
 import { makeStore } from '../../app/store';
-import { parseKst } from '../../lib/kst';
-import { mockDb } from '../../mocks/db';
+import { formatKst, parseKst } from '../../lib/kst';
+import { MOCK_ACCESS_TTL_MS, mockDb } from '../../mocks/db';
 import { mockSuperAdmin } from '../../mocks/fixtures';
+import { apiUrl } from '../../mocks/handlers';
+import { server } from '../../mocks/server';
 import { bootstrapSession, logout } from './authThunks';
-import { computeRefreshDelay, MIN_REFRESH_DELAY_MS, REFRESH_LEAD_MS } from './refreshSchedule';
+import {
+  computeRefreshDelay,
+  MIN_REFRESH_DELAY_MS,
+  REFRESH_LEAD_MS,
+  REFRESH_RETRY_DELAY_MS,
+  shouldRetryScheduledRefresh,
+} from './refreshSchedule';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const SOCKET_SETTLE_MS = 10_000;
 
 describe('computeRefreshDelay', () => {
   const now = Date.UTC(2026, 11, 3, 1, 0, 0); // 2026-12-03 10:00:00 KST
@@ -34,6 +45,26 @@ describe('computeRefreshDelay', () => {
   });
 });
 
+describe('shouldRetryScheduledRefresh', () => {
+  const now = Date.UTC(2026, 11, 3, 1, 9, 0); // 2026-12-03 10:09:00 KST
+
+  it('30초 뒤가 만료 시각보다 앞이면 다시 시도한다', () => {
+    expect(REFRESH_RETRY_DELAY_MS).toBe(30_000);
+    expect(shouldRetryScheduledRefresh('2026-12-03 10:10:00', now)).toBe(true);
+    expect(shouldRetryScheduledRefresh('2026-12-03 10:09:31', now)).toBe(true);
+  });
+
+  it('30초 뒤가 만료 시각과 같거나 지나면 다음 401 처리에 맡긴다', () => {
+    expect(shouldRetryScheduledRefresh('2026-12-03 10:09:30', now)).toBe(false);
+    expect(shouldRetryScheduledRefresh('2026-12-03 10:08:00', now)).toBe(false);
+  });
+
+  it('만료 시각이 없거나 형식이 다르면 다시 시도하지 않는다', () => {
+    expect(shouldRetryScheduledRefresh(null, now)).toBe(false);
+    expect(shouldRetryScheduledRefresh('2026-12-03T10:10:00', now)).toBe(false);
+  });
+});
+
 describe('만료 직전 자동 갱신 예약(가짜 타이머)', () => {
   beforeEach(() => {
     vi.useFakeTimers({
@@ -42,7 +73,11 @@ describe('만료 직전 자동 갱신 예약(가짜 타이머)', () => {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // MSW(소켓 수준 가로채기)와 undici 연결 풀은 오류 응답 뒤 소켓 정리에 타이머를 쓴다.
+    // 가짜 시간을 조금 흘려 정리를 끝낸 뒤 실제 타이머로 돌려야 다음 테스트의 첫 요청이 멈추지 않는다.
+    // (여기서 흘리는 10초 안에는 이 파일의 앱 갱신 예약이 없다.)
+    await vi.advanceTimersByTimeAsync(SOCKET_SETTLE_MS);
     vi.useRealTimers();
   });
 
@@ -78,6 +113,86 @@ describe('만료 직전 자동 갱신 예약(가짜 타이머)', () => {
 
     await vi.advanceTimersByTimeAsync(1);
     await vi.waitFor(() => expect(mockDb.callCount('refresh')).toBe(2));
+  });
+
+  it.each([
+    ['네트워크 오류', () => HttpResponse.error()],
+    ['500', () => new HttpResponse(null, { status: 500 })],
+  ])(
+    '(R-10) 예약된 사전 갱신이 %s이면 로그아웃하지 않고 30초 뒤 refresh를 다시 호출한다',
+    async (_label, failure) => {
+      const store = await signedInStore();
+      // 각 refresh가 불린 가짜 시계 시각. 첫 호출만 실패시키고 이후는 정상 회전한다.
+      const refreshTimes: number[] = [];
+      server.use(
+        http.post(apiUrl(AUTH_PATHS.refresh), () => {
+          mockDb.recordCall('refresh');
+          refreshTimes.push(Date.now());
+          if (refreshTimes.length === 1) return failure();
+          return HttpResponse.json({ access_expires_at: mockDb.refresh() });
+        }),
+      );
+
+      // 10:09:00 — 예약된 갱신이 일시 오류로 실패한다.
+      await vi.advanceTimersByTimeAsync(9 * MINUTE);
+      await vi.waitFor(() => expect(refreshTimes).toHaveLength(1));
+      expect(refreshTimes[0]).toBe(parseKst('2026-12-03 10:09:00'));
+      expect(store.getState().auth).toMatchObject({
+        status: 'authenticated',
+        accessExpiresAt: '2026-12-03 10:10:00',
+      });
+      expect(store.getState().auth.user).not.toBeNull();
+      expect(mockDb.callCount('logout')).toBe(0);
+
+      // 30초 뒤 다시 시도한다(그 전에는 부르지 않는다). 이번엔 성공해 새 만료 시각을 받는다.
+      await vi.advanceTimersByTimeAsync(REFRESH_RETRY_DELAY_MS);
+      await vi.waitFor(() => expect(refreshTimes).toHaveLength(2));
+      expect(refreshTimes[1] - refreshTimes[0]).toBe(REFRESH_RETRY_DELAY_MS);
+      await vi.waitFor(() =>
+        expect(store.getState().auth.accessExpiresAt).toBe(
+          formatKst(refreshTimes[1] + MOCK_ACCESS_TTL_MS),
+        ),
+      );
+      expect(store.getState().auth.status).toBe('authenticated');
+      expect(mockDb.callCount('logout')).toBe(0);
+    },
+  );
+
+  it('(R-10) 계속 실패해도 로그아웃하지 않고, 다시 시도할 시각이 만료를 넘기면 더 부르지 않는다', async () => {
+    const store = await signedInStore();
+    const refreshTimes: number[] = [];
+    server.use(
+      http.post(apiUrl(AUTH_PATHS.refresh), () => {
+        mockDb.recordCall('refresh');
+        refreshTimes.push(Date.now());
+        return HttpResponse.error();
+      }),
+    );
+
+    // 10:09:00 실패 → 10:09:30 실패 → 10:10:00은 만료 시각이므로 시도하지 않는다.
+    await vi.advanceTimersByTimeAsync(9 * MINUTE);
+    await vi.waitFor(() => expect(refreshTimes).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(REFRESH_RETRY_DELAY_MS);
+    await vi.waitFor(() => expect(refreshTimes).toHaveLength(2));
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+
+    expect(refreshTimes).toEqual([
+      parseKst('2026-12-03 10:09:00'),
+      parseKst('2026-12-03 10:09:30'),
+    ]);
+    expect(store.getState().auth.status).toBe('authenticated');
+    expect(mockDb.callCount('logout')).toBe(0);
+  });
+
+  it('(R-10) 예약된 갱신이 401이면 다시 시도하지 않고 세션을 비운다', async () => {
+    const store = await signedInStore();
+    mockDb.expireRefreshToken();
+
+    await vi.advanceTimersByTimeAsync(9 * MINUTE);
+    await vi.waitFor(() => expect(store.getState().auth.status).toBe('unauthenticated'));
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+
+    expect(mockDb.callCount('refresh')).toBe(1);
   });
 
   it('로그아웃하면 예약된 refresh가 호출되지 않는다', async () => {

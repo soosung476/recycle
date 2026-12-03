@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeStore } from '../app/store';
 import { bootstrapSession, login } from '../features/auth/authThunks';
 import { mockDb } from '../mocks/db';
@@ -77,15 +77,19 @@ describe('401 처리와 토큰 갱신(A7)', () => {
     expect(store.getState().api.queries).toEqual({});
   });
 
-  it('/api/v1/auth/login이 401을 받아도 refresh를 호출하지 않는다', async () => {
+  it('/api/v1/admin/auth/login이 401을 받아도 refresh를 호출하지 않는다', async () => {
     const store = makeStore();
 
     const outcome = await store.dispatch(
-      login({ login_id: mockSuperAdmin.user.login_id, password: 'wrong-password' }),
+      login({ login_id: mockSuperAdmin.user.login_id, password: 'wrong-password' }, 'admin'),
     );
 
-    expect(outcome).toMatchObject({ ok: false, error: { status: 401, code: 'INVALID_CREDENTIALS' } });
-    expect(mockDb.callCount('login')).toBe(1);
+    expect(outcome).toMatchObject({
+      ok: false,
+      stage: 'login',
+      error: { status: 401, code: 'INVALID_CREDENTIALS' },
+    });
+    expect(mockDb.callCount('admin-login')).toBe(1);
     expect(mockDb.callCount('refresh')).toBe(0);
   });
 
@@ -121,6 +125,187 @@ describe('401 처리와 토큰 갱신(A7)', () => {
     expect(result.error).toMatchObject({ status: 401 });
     expect(mockDb.callCount('probe')).toBe(2);
     expect(mockDb.callCount('refresh')).toBe(1);
+  });
+});
+
+describe('refresh 실패 유형별 처리(R-10, S1 권고 2)', () => {
+  it.each([
+    ['네트워크 오류', () => HttpResponse.error(), { status: 0, code: 'NETWORK_ERROR' }],
+    ['500', () => new HttpResponse(null, { status: 500 }), { status: 500, code: 'SERVER_ERROR' }],
+    [
+      '본문 있는 503',
+      () =>
+        HttpResponse.json(
+          { code: 'INTERNAL_ERROR', message: '일시적인 오류입니다.', trace_id: 'tr-9' },
+          { status: 503 },
+        ),
+      { status: 503, code: 'SERVER_ERROR', trace_id: 'tr-9' },
+    ],
+  ])(
+    '(①) 보호 API 401 뒤 refresh가 %s이면 세션을 유지하고 원래 요청은 일시 오류로 실패한다',
+    async (_label, resolver, expectedError) => {
+      server.use(protectedProbeHandler);
+      const store = await signedInStore();
+      const authBefore = store.getState().auth;
+      mockDb.expireAccessToken();
+      server.use(
+        http.post(apiUrl(AUTH_PATHS.refresh), () => {
+          mockDb.recordCall('refresh');
+          return resolver();
+        }),
+      );
+
+      const result = await store.dispatch(probeApi.endpoints.probe.initiate('a'));
+
+      expect(result.data).toBeUndefined();
+      expect(result.error).toMatchObject(expectedError);
+      expect(mockDb.callCount('refresh')).toBe(1);
+      // 원래 요청은 재시도하지 않는다(401 한 번).
+      expect(mockDb.callCount('probe:a')).toBe(1);
+      expect(store.getState().auth).toEqual(authBefore);
+      expect(Object.keys(store.getState().api.queries).length).toBeGreaterThan(0);
+    },
+  );
+
+  it('(①) 일시 오류 뒤 서버가 살아나면 다음 401에서 다시 갱신해 성공한다', async () => {
+    server.use(protectedProbeHandler);
+    const store = await signedInStore();
+    mockDb.expireAccessToken();
+    server.use(http.post(apiUrl(AUTH_PATHS.refresh), () => HttpResponse.error(), { once: true }));
+
+    const failed = await store.dispatch(probeApi.endpoints.probe.initiate('a'));
+    expect(failed.error).toMatchObject({ code: 'NETWORK_ERROR' });
+
+    const retried = await store.dispatch(
+      probeApi.endpoints.probe.initiate('a', { forceRefetch: true }),
+    );
+    expect(retried.data).toEqual({ name: 'a' });
+    expect(mockDb.callCount('refresh')).toBe(1);
+    expect(store.getState().auth.status).toBe('authenticated');
+  });
+
+  it.each([401, 403])('(②) refresh가 %s이면 세션과 API 캐시를 비운다', async (status) => {
+    server.use(protectedProbeHandler);
+    const store = await signedInStore();
+    mockDb.expireAccessToken();
+    server.use(
+      http.post(apiUrl(AUTH_PATHS.refresh), () => {
+        mockDb.recordCall('refresh');
+        return HttpResponse.json({ code: 'REFRESH_REJECTED', message: '다시 로그인해 주세요.' }, { status });
+      }),
+    );
+
+    const result = await store.dispatch(probeApi.endpoints.probe.initiate('a'));
+
+    // 세션 종료로 API 캐시를 비우면서 진행 중이던 원래 요청도 끝난다(데이터 없음).
+    expect(result.data).toBeUndefined();
+    expect(mockDb.callCount('refresh')).toBe(1);
+    expect(store.getState().auth).toMatchObject({ status: 'unauthenticated', user: null });
+    expect(store.getState().auth.sessionEnd).toEqual({ reason: 'expired', area: 'admin' });
+    expect(store.getState().api.queries).toEqual({});
+  });
+
+  it('동시에 401을 받은 요청들이 같은 refresh 네트워크 오류를 함께 받고 refresh는 1회다', async () => {
+    server.use(protectedProbeHandler);
+    const store = await signedInStore();
+    mockDb.expireAccessToken();
+    server.use(
+      http.post(apiUrl(AUTH_PATHS.refresh), () => {
+        mockDb.recordCall('refresh');
+        return HttpResponse.error();
+      }),
+    );
+
+    const results = await Promise.all(
+      ['a', 'b', 'c'].map((name) => store.dispatch(probeApi.endpoints.probe.initiate(name))),
+    );
+
+    expect(mockDb.callCount('refresh')).toBe(1);
+    expect(results.map((result) => result.error)).toEqual([
+      expect.objectContaining({ code: 'NETWORK_ERROR' }),
+      expect.objectContaining({ code: 'NETWORK_ERROR' }),
+      expect.objectContaining({ code: 'NETWORK_ERROR' }),
+    ]);
+    expect(store.getState().auth.status).toBe('authenticated');
+  });
+});
+
+describe('single-flight refresh와 취소(R-11, S1 권고 4)', () => {
+  it('처음 401을 받은 요청을 취소해도 refresh는 계속되고, 기다리던 요청은 재시도로 성공한다', async () => {
+    server.use(protectedProbeHandler);
+    const store = await signedInStore();
+    mockDb.expireAccessToken();
+    let releaseRefresh: () => void = () => {};
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    let refreshAborted = false;
+    server.use(
+      http.post(apiUrl(AUTH_PATHS.refresh), async ({ request }) => {
+        mockDb.recordCall('refresh');
+        request.signal.addEventListener('abort', () => {
+          refreshAborted = true;
+        });
+        await refreshGate;
+        const accessExpiresAt = mockDb.refresh();
+        return HttpResponse.json({ access_expires_at: accessExpiresAt });
+      }),
+    );
+
+    // a: 401 → refresh 시작(대기)
+    const first = store.dispatch(probeApi.endpoints.probe.initiate('a'));
+    await vi.waitFor(() => expect(mockDb.callCount('refresh')).toBe(1));
+    // b, c: 401 → 진행 중인 refresh를 기다린다.
+    const others = ['b', 'c'].map((name) => store.dispatch(probeApi.endpoints.probe.initiate(name)));
+    await vi.waitFor(() => {
+      expect(mockDb.callCount('probe:b')).toBe(1);
+      expect(mockDb.callCount('probe:c')).toBe(1);
+    });
+
+    first.abort();
+    const firstResult = await first;
+    releaseRefresh();
+    const otherResults = await Promise.all(others);
+
+    expect(firstResult.error).toMatchObject({ name: 'AbortError' });
+    expect(refreshAborted).toBe(false);
+    expect(otherResults.map((result) => result.data)).toEqual([{ name: 'b' }, { name: 'c' }]);
+    expect(otherResults.every((result) => result.error === undefined)).toBe(true);
+    // single-flight: 세 요청이 401을 받았어도 refresh는 정확히 1회다.
+    expect(mockDb.callCount('refresh')).toBe(1);
+    expect(store.getState().auth.status).toBe('authenticated');
+    expect(mockDb.currentSession()).not.toBeNull();
+  });
+
+  it('처음 요청의 구독이 해제되어도(unsubscribe) refresh는 끝까지 진행된다', async () => {
+    server.use(protectedProbeHandler);
+    const store = await signedInStore();
+    mockDb.expireAccessToken();
+    let releaseRefresh: () => void = () => {};
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    server.use(
+      http.post(apiUrl(AUTH_PATHS.refresh), async () => {
+        mockDb.recordCall('refresh');
+        await refreshGate;
+        return HttpResponse.json({ access_expires_at: mockDb.refresh() });
+      }),
+    );
+
+    const first = store.dispatch(probeApi.endpoints.probe.initiate('a'));
+    await vi.waitFor(() => expect(mockDb.callCount('refresh')).toBe(1));
+    const second = store.dispatch(probeApi.endpoints.probe.initiate('b'));
+    await vi.waitFor(() => expect(mockDb.callCount('probe:b')).toBe(1));
+
+    first.unsubscribe();
+    first.abort();
+    releaseRefresh();
+    const secondResult = await second;
+
+    expect(secondResult.data).toEqual({ name: 'b' });
+    expect(mockDb.callCount('refresh')).toBe(1);
+    expect(store.getState().auth.status).toBe('authenticated');
   });
 });
 

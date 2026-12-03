@@ -85,4 +85,52 @@ describe('앱 시작 시 인증 상태 복원(R-7)', () => {
     expect(await screen.findByRole('banner')).toBeInTheDocument();
     await waitFor(() => expect(store.getState().auth.status).toBe('authenticated'));
   });
+  it.each([
+    ['네트워크 오류', () => HttpResponse.error()],
+    ['500', () => new HttpResponse(null, { status: 500 })],
+  ])(
+    '(R-10) 부팅 중 me 401 뒤 refresh가 %s이면 로그인 화면이 아니라 부팅 오류와 다시 시도를 보인다',
+    async (_label, resolver) => {
+      server.use(
+        http.post(apiUrl(AUTH_PATHS.refresh), () => {
+          mockDb.recordCall('refresh');
+          return resolver();
+        }),
+      );
+      // 액세스 토큰만 만료된 세션: me 401 → refresh 일시 오류
+      mockDb.signIn(mockSuperAdmin);
+      mockDb.expireAccessToken();
+      const { store, user, router } = renderApp('/admin/dashboard');
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('데이터를 불러오지 못했습니다');
+      expect(within(alert).getByRole('button', { name: '다시 시도' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: /로그인/ })).not.toBeInTheDocument();
+      expect(store.getState().auth.status).toBe('error');
+      expect(store.getState().auth.bootError?.code).toMatch(/^(NETWORK_ERROR|SERVER_ERROR)$/);
+      expect(mockDb.callCount('me')).toBe(1);
+      expect(mockDb.callCount('refresh')).toBe(1);
+
+      // 서버가 회복되면 다시 시도로 세션을 복원한다(로그아웃되지 않았다).
+      server.resetHandlers();
+      await user.click(within(alert).getByRole('button', { name: '다시 시도' }));
+
+      expect(await screen.findByRole('banner')).toBeInTheDocument();
+      await waitFor(() => expect(store.getState().auth.status).toBe('authenticated'));
+      expect(router.state.location.pathname).toBe('/admin/dashboard');
+    },
+  );
+
+  it('(R-10) 부팅 중 refresh가 401이면 기존처럼 미인증으로 로그인 화면을 보인다(만료 안내 없음)', async () => {
+    mockDb.signIn(mockSuperAdmin);
+    mockDb.expireAccessToken();
+    mockDb.expireRefreshToken();
+    const { store, router } = renderApp('/admin/dashboard');
+
+    expect(await screen.findByRole('heading', { name: '관리자 로그인' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/admin/login');
+    expect(store.getState().auth.status).toBe('unauthenticated');
+    // 이 탭에서 로그인한 적이 없으므로 '로그인 시간이 지나' 안내는 보이지 않는다.
+    expect(screen.queryByText(/로그인 시간이 지나/)).not.toBeInTheDocument();
+  });
 });
