@@ -12,11 +12,11 @@ export const meta = {
 // ---------------------------------------------------------------- 팀 설정 (필요 시 이 블록만 수정)
 const MAX_FIX_LIMIT = 3
 const CONFIG = {
-  maxFix: 2,          // 수정 최대 횟수 (0~3, args.max_fix로 작업별 조정 가능)
-  devModel: null,     // null = 실행자 기본 모델 상속 (예: 'claude-sonnet-4-6', 'claude-opus-5-5')
-  devEffort: null,    // null = 기본값 상속 (예: 'high')
-  reviewModel: null,  // 검수자만 상위 모델 지정 가능
-  reviewEffort: null, // 예: 'high' 또는 'xhigh'
+  maxFix: 2,                       // 수정 최대 횟수 (0~3, args.max_fix로 작업별 조정 가능)
+  devModel: 'claude-opus-5-5',     // null = 실행자 기본 모델 상속 (예: 'claude-sonnet-4-6', 'claude-opus-5-5')
+  devEffort: 'medium',             // null = 기본값 상속 (예: 'high')
+  reviewModel: 'claude-opus-5-5',  // 검수자만 상위 모델 지정 가능
+  reviewEffort: 'high',            // 예: 'high' 또는 'xhigh'
 }
 
 // ---------------------------------------------------------------- 입력 정규화 및 AC 추출
