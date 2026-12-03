@@ -45,8 +45,16 @@ _REGISTERED_VIA: dict[RegistrationSource, RegisteredVia] = {
 }
 
 
+_ROLE_CODES: dict[ApiRole, RoleCode] = {api: code for code, api in _API_ROLES.items()}
+
+
 def api_role(code: RoleCode) -> ApiRole:
     return _API_ROLES[code]
+
+
+def role_code_of(role: ApiRole) -> RoleCode:
+    """API 역할 값 -> DB 역할 코드(`api_role`의 역)."""
+    return _ROLE_CODES[role]
 
 
 def account_status(member: Member) -> AccountStatus:

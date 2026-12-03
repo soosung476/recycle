@@ -1,4 +1,5 @@
-"""역할 시드·최초 최고관리자 생성 명령(AC-2)."""
+"""역할 시드·최초 최고관리자 생성 명령(AC-2). 스토리 ③에서 시드에 메뉴·기본 권한·기본 위임이
+더해졌다(그 내용은 `tests/test_permission_seed.py`)."""
 
 import io
 import os
@@ -25,11 +26,23 @@ from app.models import Base
 from tests.auth_support import make_member
 from tests.concurrency_support import (
     delete_committed_members,
+    delete_permission_data,
     wait_for_blocked_locking_read,
     wait_for_blocked_statement,
 )
 
 ROOT_PASSWORD = "Root super secret 123"
+# 역할 다음 단계(메뉴·기본 권한·기본 위임)의 출력: 처음 실행과 데이터가 이미 있을 때
+PERMISSION_SEED_FIRST = (
+    "메뉴: 추가 19개, 갱신 0개, 전체 19개\n"
+    "기본 권한: 접근권 추가 23개, 실행권 추가 45개\n"
+    "기본 위임: 추가 31개, 전체 31개\n"
+)
+PERMISSION_SEED_AGAIN = (
+    "메뉴: 추가 0개, 갱신 0개, 전체 19개\n"
+    "기본 권한: 접근권 추가 0개, 실행권 추가 0개\n"
+    "기본 위임: 추가 0개, 전체 31개\n"
+)
 ROOT_ENV = {
     SUPERADMIN_ENV["login_id"]: "  Root01 ",
     SUPERADMIN_ENV["display_name"]: "최고관리자",
@@ -100,7 +113,8 @@ def test_seed_twice_keeps_exactly_four_roles(db_session: Session) -> None:
     second = _run(db_session, "seed")
 
     assert first.code == second.code == 0
-    assert "전체 4개" in first.out and second.out == "역할: 추가 0개, 갱신 0개, 전체 4개\n"
+    assert first.out == "역할: 추가 4개, 갱신 0개, 전체 4개\n" + PERMISSION_SEED_FIRST
+    assert second.out == "역할: 추가 0개, 갱신 0개, 전체 4개\n" + PERMISSION_SEED_AGAIN
     roles = db_session.scalars(select(Role).order_by(Role.level.desc())).all()
     assert [(r.code, r.name, r.level) for r in roles] == [
         (spec.code.value, spec.name, spec.level) for spec in ROLE_SPECS
@@ -115,7 +129,7 @@ def test_seed_restores_changed_role_name(db_session: Session) -> None:
 
     result = _run(db_session, "seed")
 
-    assert result.out == "역할: 추가 0개, 갱신 1개, 전체 4개\n"
+    assert result.out == "역할: 추가 0개, 갱신 1개, 전체 4개\n" + PERMISSION_SEED_AGAIN
     role = db_session.scalar(
         select(Role).where(Role.code == "ADMIN").execution_options(populate_existing=True)
     )
@@ -272,6 +286,7 @@ def committed_cleanup(engine: Engine) -> Iterator[None]:
                 text("DELETE FROM member WHERE login_id IN ('cliroot01', 'cliroot02')")
             )
             if not connection.execute(text("SELECT COUNT(*) FROM member")).scalar():
+                delete_permission_data(connection)
                 connection.execute(text("DELETE FROM role"))
 
     cleanup()
@@ -298,7 +313,7 @@ def test_console_commands_against_test_schema(committed_cleanup: None, engine: E
     assert engine.url.database is not None and engine.url.database.endswith("_test")
     first, second = _cli("seed"), _cli("seed")
     assert first.returncode == second.returncode == 0, first.stderr
-    assert second.stdout.strip() == "역할: 추가 0개, 갱신 0개, 전체 4개"
+    assert second.stdout == "역할: 추가 0개, 갱신 0개, 전체 4개\n" + PERMISSION_SEED_AGAIN
 
     root_env = {
         "SUPERADMIN_LOGIN_ID": "cliroot01",
@@ -462,11 +477,13 @@ def test_overlapping_first_seed_runs_both_succeed(
     assert saw_waiter == [True]  # B가 실제로 A의 역할 INSERT를 기다렸다
     assert (results["first"].code, results["first"].out) == (
         0,
-        "역할: 추가 4개, 갱신 0개, 전체 4개\n대기 단계\n",
+        "역할: 추가 4개, 갱신 0개, 전체 4개\n" + PERMISSION_SEED_FIRST + "대기 단계\n",
     )
     second = results["second"]
     assert second.code == 0, second.err
-    assert second.out == "역할: 추가 0개, 갱신 0개, 전체 4개\n대기 단계\n"
+    assert second.out == (
+        "역할: 추가 0개, 갱신 0개, 전체 4개\n" + PERMISSION_SEED_AGAIN + "대기 단계\n"
+    )
     assert "오류" not in second.err
     assert _committed_role_count(engine) == 4
 

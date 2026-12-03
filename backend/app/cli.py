@@ -1,6 +1,6 @@
 """서버 콘솔 명령(E7·명세 7.1 '최초 최고관리자'). `backend/`에서 실행한다.
 
-    uv run python -m app.cli seed               # 초기 데이터 시드(역할 4개), 여러 번 실행해도 같음
+    uv run python -m app.cli seed               # 초기 데이터 시드(역할·메뉴·기본 권한·기본 위임)
     uv run python -m app.cli create-superadmin  # 최초 최고관리자 1명 생성(K7)
 
 `create-superadmin` 입력은 환경 변수에서 읽고, 없는 값은 콘솔에서 묻는다(비밀번호는 `getpass`로
@@ -15,9 +15,10 @@
   최신 커밋을 다시 확인하므로, 두 실행이 겹쳐도(한쪽이 입력을 기다리는 동안 다른 쪽이 끝나도) 1명만
   생긴다(`tests/test_cli.py`의 동시 실행 테스트).
 
-시드 확장: 이후 스토리(메뉴·권한)는 `SEED_STEPS`에 `SeedStep`을 덧붙인다. `seed` 명령은 등록
-순서대로 모든 단계를 한 트랜잭션에서 실행한다. 예:
-    SEED_STEPS.append(SeedStep("menus", seed_menus))
+시드 단계(`SEED_STEPS`, 등록 순서대로 한 트랜잭션에서 실행): 역할 4개 -> 메뉴(2단계) -> 기본 권한
+(역할별 메뉴 접근권·기능 실행권) -> 기본 위임. 메뉴·권한·위임은 없는 행만 넣으므로 관리자가 바꾼
+메뉴 이름·순서·활성 여부, 회수한 권한, 끈 위임을 덮어쓰지 않는다(메뉴의 구조 값인 경로·상위·영역·
+사용 가능한 기능·고정 여부만 코드에 맞춘다). 이후 스토리는 `SEED_STEPS`에 `SeedStep`을 덧붙인다.
 
 시드 단계는 이미 있는 행을 찾아 그대로 두므로, 데이터가 없을 때 처음 실행(`seed`·
 `create-superadmin`)이 겹치면 늦은 쪽이 같은 행을 넣다가 고유 제약 위반·잠금 충돌을 받는다. 그때는
@@ -38,10 +39,12 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_sessionmaker, is_lock_conflict, retry_on_conflict
 from app.core.errors import ConflictError
+from app.core.kst import now_kst
 from app.members import repository as members_repository
 from app.members import validation
 from app.members.constants import MemberAction, RegistrationSource, RoleCode
 from app.members.service import NewMember, create_member, seed_roles
+from app.permissions import service as permissions_service
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,27 @@ def _seed_roles_step(db: Session) -> str:
     return f"역할: 추가 {result.added}개, 갱신 {result.updated}개, 전체 {result.total}개"
 
 
-SEED_STEPS: list[SeedStep] = [SeedStep("roles", _seed_roles_step)]
+def _seed_menus_step(db: Session) -> str:
+    result = permissions_service.seed_menus(db)
+    return f"메뉴: 추가 {result.added}개, 갱신 {result.updated}개, 전체 {result.total}개"
+
+
+def _seed_permissions_step(db: Session) -> str:
+    result = permissions_service.seed_default_permissions(db, now_kst())
+    return f"기본 권한: 접근권 추가 {result.access_added}개, 실행권 추가 {result.actions_added}개"
+
+
+def _seed_delegations_step(db: Session) -> str:
+    result = permissions_service.seed_default_delegations(db, now_kst())
+    return f"기본 위임: 추가 {result.added}개, 전체 {result.total}개"
+
+
+SEED_STEPS: list[SeedStep] = [
+    SeedStep("roles", _seed_roles_step),
+    SeedStep("menus", _seed_menus_step),
+    SeedStep("permissions", _seed_permissions_step),
+    SeedStep("delegations", _seed_delegations_step),
+]
 
 
 def _is_seed_conflict(exc: DBAPIError) -> bool:
@@ -201,7 +224,9 @@ def main(
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="서버 콘솔 명령")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("seed", help="초기 데이터 시드(역할 4개, 여러 번 실행해도 같음)")
+    commands.add_parser(
+        "seed", help="초기 데이터 시드(역할·메뉴·기본 권한·기본 위임, 여러 번 실행해도 같음)"
+    )
     commands.add_parser("create-superadmin", help="최초 최고관리자 1명 생성(이미 있으면 그대로 둠)")
     args = parser.parse_args(argv)
 

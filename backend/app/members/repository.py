@@ -21,6 +21,10 @@ def get_role(db: Session, code: RoleCode, *, for_update: bool = False) -> Role |
     return db.scalar(query)
 
 
+def get_role_by_id(db: Session, role_id: uuid.UUID) -> Role | None:
+    return db.scalar(select(Role).where(Role.id == role_id))
+
+
 def list_roles(db: Session) -> list[Role]:
     return list(db.scalars(select(Role).order_by(Role.level.desc())))
 

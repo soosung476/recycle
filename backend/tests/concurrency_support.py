@@ -8,10 +8,17 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 
-from sqlalchemy import Engine, delete, func, or_, select, text
+from sqlalchemy import Connection, Engine, delete, func, or_, select, text, update
 
 from app.auth.models import LoginHistory, RefreshToken, RefreshTokenFamily
 from app.members.models import Member, MemberHistory, Role
+from app.permissions.models import (
+    Delegation,
+    Menu,
+    PermissionHistory,
+    RoleMenuAccess,
+    RoleMenuAction,
+)
 
 # 다른 연결이 `pattern`(LIKE)에 맞는 문장을 실행하는 중(= 행 잠금을 기다리는 중)인지 본다.
 # PROCESSLIST는 PROCESS 권한이 없어도 같은 계정의 연결을 보여 준다(CI 계정도 같음).
@@ -77,8 +84,19 @@ class PausingTokenSource:
         return next(self._values)
 
 
+def delete_permission_data(connection: Connection) -> None:
+    """메뉴·권한·위임·권한 이력을 모두 지운다(역할을 지우기 전에, 외래 키 의존 역순)."""
+    connection.execute(delete(PermissionHistory))
+    connection.execute(delete(Delegation))
+    connection.execute(delete(RoleMenuAction))
+    connection.execute(delete(RoleMenuAccess))
+    connection.execute(update(Menu).values(parent_id=None))
+    connection.execute(delete(Menu))
+
+
 def delete_committed_members(engine: Engine, login_ids: Iterable[str]) -> None:
-    """회원과 그 회원의 토큰·묶음·로그인 이력·회원 이력을 지운다. 회원이 없으면 역할도 지운다."""
+    """회원과 그 회원의 토큰·묶음·로그인 이력·회원 이력·권한 이력을 지운다. 회원이 없으면 메뉴·
+    권한·위임과 역할도 지운다."""
     ids = list(login_ids)
     member_ids = select(Member.id).where(Member.login_id.in_(ids))
     family_ids = select(RefreshTokenFamily.id).where(RefreshTokenFamily.member_id.in_(member_ids))
@@ -100,8 +118,17 @@ def delete_committed_members(engine: Engine, login_ids: Iterable[str]) -> None:
                 )
             )
         )
+        connection.execute(
+            delete(PermissionHistory).where(PermissionHistory.actor_member_id.in_(member_ids))
+        )
+        connection.execute(
+            update(Delegation)
+            .where(Delegation.changed_by_member_id.in_(member_ids))
+            .values(changed_by_member_id=None)
+        )
         connection.execute(delete(Member).where(Member.login_id.in_(ids)))
         if not connection.execute(select(func.count()).select_from(Member)).scalar():
+            delete_permission_data(connection)
             connection.execute(delete(Role))
 
 

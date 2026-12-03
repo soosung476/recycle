@@ -50,6 +50,13 @@ class ErrorCode(StrEnum):
     ORIGIN_NOT_ALLOWED = "ORIGIN_NOT_ALLOWED"
     DUPLICATE_LOGIN_ID = "DUPLICATE_LOGIN_ID"
     DUPLICATE_EMAIL = "DUPLICATE_EMAIL"
+    # 권한·메뉴(스토리 ③)
+    MENU_FIXED = "MENU_FIXED"
+    MENU_AREA_MISMATCH = "MENU_AREA_MISMATCH"
+    PARENT_MENU_NOT_ASSIGNABLE = "PARENT_MENU_NOT_ASSIGNABLE"
+    ACTION_NOT_AVAILABLE = "ACTION_NOT_AVAILABLE"
+    INVALID_DELEGATION = "INVALID_DELEGATION"
+    DUPLICATE_DELEGATION = "DUPLICATE_DELEGATION"
 
 
 @dataclass(frozen=True)
@@ -89,6 +96,20 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
     ErrorCode.ORIGIN_NOT_ALLOWED: ErrorSpec(403, "허용되지 않은 출처의 요청입니다."),
     ErrorCode.DUPLICATE_LOGIN_ID: ErrorSpec(409, "이미 사용 중인 아이디입니다."),
     ErrorCode.DUPLICATE_EMAIL: ErrorSpec(409, "이미 사용 중인 이메일입니다."),
+    # 두 '내 계정' 메뉴와 그 하위 메뉴(이름·순서 변경은 가능)
+    ErrorCode.MENU_FIXED: ErrorSpec(400, "고정 메뉴는 권한을 바꾸거나 비활성화할 수 없습니다."),
+    ErrorCode.MENU_AREA_MISMATCH: ErrorSpec(
+        400, "관리자 메뉴는 관리자 역할에만, 사용자 메뉴는 사용자 역할에만 줄 수 있습니다."
+    ),
+    ErrorCode.PARENT_MENU_NOT_ASSIGNABLE: ErrorSpec(
+        400, "상위 메뉴에는 권한을 줄 수 없습니다. 하위 메뉴를 선택하세요."
+    ),
+    ErrorCode.ACTION_NOT_AVAILABLE: ErrorSpec(400, "이 메뉴에서 쓰지 않는 기능입니다."),
+    # 위임받는 역할이 사용자이거나, 대상 역할이 위임받는 역할보다 낮지 않은 위임
+    ErrorCode.INVALID_DELEGATION: ErrorSpec(
+        400, "위임은 사용자가 아닌 역할에, 그 역할보다 낮은 역할을 대상으로만 줄 수 있습니다."
+    ),
+    ErrorCode.DUPLICATE_DELEGATION: ErrorSpec(409, "같은 위임이 이미 있습니다."),
 }
 
 

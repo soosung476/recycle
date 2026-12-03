@@ -37,6 +37,7 @@ from app.core.kst import now_kst
 from app.factory import create_app
 from app.members.service import seed_roles
 from tests.auth_support import FakeClock
+from tests.permission_support import seed_all
 
 
 def run_migrations(database_url: str) -> None:
@@ -118,6 +119,12 @@ def roles(db_session: Session) -> None:
     """역할 4개 시드(테스트 트랜잭션 안, 끝나면 롤백)."""
     seed_roles(db_session)
     db_session.commit()
+
+
+@pytest.fixture
+def seeded(db_session: Session) -> None:
+    """역할·메뉴·기본 권한·기본 위임 시드(테스트 트랜잭션 안, 끝나면 롤백)."""
+    seed_all(db_session)
 
 
 @pytest.fixture

@@ -41,10 +41,11 @@ class LoginResult(StrEnum):
 # 여기 없는 보호 API는 403 `PASSWORD_CHANGE_REQUIRED`다(`app.auth.dependencies`가 검사). 갱신·
 # 로그아웃은 액세스 토큰 인증을 거치지 않아 늘 통과하지만 계약을 한곳에서 보이도록 함께 적는다.
 # 항목은 (메서드, 전체 경로)이고 경로 매개변수가 없는 경로만 적는다(요청 경로와 그대로 비교).
-# 예: 스토리 ③에서 `("GET", "/api/v1/auth/permissions")`를 더한다.
+# 내 메뉴 조회(스토리 ③)는 이때 빈 목록(`{menus: []}`)을 준다.
 PASSWORD_CHANGE_ALLOWED_APIS: frozenset[tuple[str, str]] = frozenset(
     {
         ("GET", "/api/v1/auth/me"),
+        ("GET", "/api/v1/auth/permissions"),
         ("POST", "/api/v1/auth/refresh"),
         ("POST", "/api/v1/auth/logout"),
         ("PUT", "/api/v1/me/password/temporary"),

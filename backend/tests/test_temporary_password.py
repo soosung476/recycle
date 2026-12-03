@@ -49,6 +49,7 @@ def _change(
 def test_allowlist_is_exactly_the_contract_and_every_entry_is_a_real_route(app: FastAPI) -> None:
     assert {
         ("GET", "/api/v1/auth/me"),
+        ("GET", "/api/v1/auth/permissions"),  # 스토리 ③: 이때는 빈 메뉴 목록
         ("POST", "/api/v1/auth/refresh"),
         ("POST", "/api/v1/auth/logout"),
         ("PUT", "/api/v1/me/password/temporary"),
@@ -125,6 +126,7 @@ def test_every_other_protected_api_is_blocked_for_flagged_member(
     ("method", "path", "allowed"),
     [
         ("GET", "/api/v1/auth/me", True),
+        ("GET", "/api/v1/auth/permissions", True),
         ("POST", "/api/v1/auth/refresh", True),
         ("POST", "/api/v1/auth/logout", True),
         ("PUT", "/api/v1/me/password/temporary", True),

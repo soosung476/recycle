@@ -87,7 +87,7 @@ uv run alembic upgrade head
 
 스키마 변경은 Alembic으로만 합니다. 새 리비전: `uv run alembic revision --autogenerate --rev-id 0003 -m "설명"`(모델은 `app/models.py`에서 import해야 인식됩니다). 새 리비전 파일은 `ruff check --fix`와 `ruff format`을 자동으로 거칩니다(쓰지 않는 import 제거). 모델과 마이그레이션이 같은지는 `uv run alembic check`로 확인합니다.
 
-마이그레이션 뒤에는 역할 시드와 최초 최고관리자를 만듭니다([최초 관리자 생성](#최초-관리자-생성과-샘플-csv-적재) 참고).
+마이그레이션 뒤에는 시드(역할·메뉴·기본 권한·기본 위임)와 최초 최고관리자를 만듭니다([최초 관리자 생성](#최초-관리자-생성과-샘플-csv-적재) 참고).
 
 ### 5. 실행
 
@@ -148,10 +148,64 @@ uv run ruff format --check .
 - 로그인 영역 분리(양방향 차단): 관리자 3역할 계정이 사용자 로그인을, `USER` 계정이 관리자 로그인을 쓰면 비밀번호가 맞아도 일반 실패와 같은 401 `INVALID_CREDENTIALS`이고 토큰 쿠키를 주지 않으며 연속 실패 수에 넣지 않습니다. 로그인 이력에는 `PORTAL_MISMATCH` 결과로 남습니다.
 - 쿠키: 로그인하면 `access_token`(JWT HS256, `HttpOnly; SameSite=Lax; Path=/api; Max-Age=28800`)과 `refresh_token`(무작위 값, `HttpOnly; SameSite=Lax; Path=/api/v1/auth; Max-Age=86400`)을 줍니다. 관리자 로그인도 같은 쿠키를 주므로 갱신·로그아웃은 두 영역 모두 `/api/v1/auth/refresh`·`/api/v1/auth/logout`을 씁니다. Domain은 생략하고 `Secure`는 끕니다. 토큰은 JSON 본문에 넣지 않습니다.
 - 수명: 로그인 한 번이 토큰 묶음 하나이며 묶음은 로그인부터 24시간 뒤 만료됩니다(유휴 만료 없음). 액세스 토큰은 8시간(묶음 만료를 넘지 않음), 갱신 때 쿠키 Max-Age는 min(8시간, 묶음 남은 시간)입니다. 리프레시 토큰은 쓸 때마다 새 값으로 바뀌고(같은 묶음 만료를 이어받음), 이미 쓴 토큰이 다시 오면 탈취로 보고 그 묶음 전체를 폐기합니다. 갱신 실패(없음·만료·폐기·재사용)는 401과 쿠키 삭제입니다. 같은 리프레시 토큰으로 갱신을 동시에 여러 번 보내면 하나만 성공하고 나머지는 재사용으로 판정되어 그 묶음이 폐기되므로, 프런트엔드는 갱신 요청을 한 번에 하나만 보냅니다.
-- 매 요청 검사: 보호 API는 액세스 토큰의 서명·만료를 보고, 매번 DB에서 회원(존재·미삭제·활성)과 토큰 묶음(미폐기·미만료)을 읽습니다(캐시 없음). 실패하면 401 `UNAUTHORIZED`. 임시 비밀번호 변경이 필요한 회원은 `GET /api/v1/auth/me`·`POST /api/v1/auth/refresh`·`POST /api/v1/auth/logout`·`PUT /api/v1/me/password/temporary` 외의 보호 API에서 403 `PASSWORD_CHANGE_REQUIRED`를 받습니다(허용 목록은 `backend/app/auth/constants.py`의 `PASSWORD_CHANGE_ALLOWED_APIS` 한곳에 있습니다).
+- 매 요청 검사: 보호 API는 액세스 토큰의 서명·만료를 보고, 매번 DB에서 회원(존재·미삭제·활성)과 토큰 묶음(미폐기·미만료)을 읽습니다(캐시 없음). 실패하면 401 `UNAUTHORIZED`. 임시 비밀번호 변경이 필요한 회원은 `GET /api/v1/auth/me`·`GET /api/v1/auth/permissions`(이때는 빈 메뉴 `{"menus": []}`)·`POST /api/v1/auth/refresh`·`POST /api/v1/auth/logout`·`PUT /api/v1/me/password/temporary` 외의 보호 API에서 403 `PASSWORD_CHANGE_REQUIRED`를 받습니다(허용 목록은 `backend/app/auth/constants.py`의 `PASSWORD_CHANGE_ALLOWED_APIS` 한곳에 있습니다).
 - 로그인 실패: 없는 아이디·틀린 비밀번호·잠긴 계정·비활성·삭제 계정, 다른 로그인 영역의 계정 모두 같은 401 `{"code": "INVALID_CREDENTIALS", "message": "아이디 또는 비밀번호가 올바르지 않습니다."}`입니다. 같은 아이디로 5회 연속 실패하면 15분 잠기고(잠금 중에는 맞는 비밀번호도 401), 잠금이 풀리면 실패 수를 0부터 다시 셉니다. 로그인 아이디도 가입과 같은 규칙으로 정규화(앞뒤 공백 제거·소문자화)하므로 대소문자를 가리지 않습니다. 가입 규칙(영문·숫자·`_`·`-` 4~20자)에 맞지 않는 아이디는 DB 콜레이션이 같게 보는 값(악센트·전각 문자 등)이어도 없는 아이디로 처리합니다. 아이디·비밀번호를 확인한 모든 시도는 로그인 이력(입력 아이디·회원·시각·IP·결과)에 남습니다. 단, 요청 형식 오류(항목 누락·빈 값·아이디 100자 초과·비밀번호 128자 초과)로 400 `VALIDATION_ERROR`를 받은 요청은 계정을 확인하기 전에 거부되므로 로그인 시도로 보지 않아 이력과 실패 수에 넣지 않습니다(128자를 넘는 비밀번호는 가입 규칙상 맞을 수 없습니다). `Origin` 거부(403 `ORIGIN_NOT_ALLOWED`)도 같습니다.
 - 개인정보: 비밀번호는 Argon2id 해시만, 이메일·휴대전화는 `PII_ENCRYPTION_KEY`(Fernet)로 암호화해 저장하고, 이메일 중복은 소문자로 정규화한 이메일의 HMAC-SHA256(`EMAIL_HMAC_KEY`) 고유 제약으로 막습니다. 응답·로그에는 비밀번호·해시·토큰을 넣지 않습니다.
 - 주기 작업 `token_cleanup`(1시간마다): 만료되거나 폐기된 지 7일이 지난 리프레시 토큰·묶음을 지웁니다.
+
+### 권한·메뉴
+
+메뉴는 상위·하위 2단계이고(K8), 권한은 역할 단위로만 줍니다(K1). 메뉴 키·구조(경로·상위·영역·사용 가능한 기능·고정 여부)는 코드(`backend/app/permissions/catalog.py`)가 정하고, 관리자는 이름·순서·활성 여부만 바꿉니다(메뉴 추가·삭제 없음, K9). 기능(실행권)은 소문자 7개 `read` 조회, `create` 등록, `update` 수정, `delete` 삭제, `download` 다운로드, `apply` 파일 반영, `status` 상태 변경입니다.
+
+**메뉴 시드**(`uv run python -m app.cli seed`, 사용 가능한 기능은 괄호. 고정 메뉴 = 해당 영역 역할이 늘 접근, 권한 변경·비활성화 불가 400 `MENU_FIXED`)
+
+| 영역 | 상위 메뉴(키) | 하위 메뉴(키) · 경로 · 사용 가능한 기능 |
+|---|---|---|
+| 사용자 | 분석 `user_analysis` | 대시보드 `dashboard` · `/dashboard` · (read) / 수거함 `bins` · `/bins` · (read, create: 점검 요청 등록) |
+| 사용자 | 내 계정 `user_account`(고정) | 내 정보 `my_profile` · `/me` / 비밀번호 변경 `my_password` · `/me/password` (둘 다 고정) |
+| 관리자 | 분석 `admin_analysis` | 대시보드 `admin_dashboard` · `/admin/dashboard` · (read) / 수거함 `admin_bins` · `/admin/bins` · (read) |
+| 관리자 | 운영 `admin_operations` | 조치 요청 관리 `admin_requests` · `/admin/requests` · (read, status) / 전처리 결과 관리 `admin_results` · `/admin/results` · (read, apply, download) / 별도 데이터 관리 `admin_raw_data` · `/admin/raw-data` · (read) |
+| 관리자 | 시스템 `admin_system` | 회원 관리 `admin_members` · `/admin/members` · (read, create, update, delete, status) / 권한·메뉴 관리 `admin_permissions` · `/admin/permissions` · (read, update) |
+| 관리자 | 내 계정 `admin_account`(고정) | 내 정보 `admin_my_profile` · `/admin/me` / 비밀번호 변경 `admin_my_password` · `/admin/me/password` (둘 다 고정) |
+
+**기본 권한표**(시드, 메뉴 접근권과 기능 실행권. 관리자 3역할은 관리자 영역 메뉴 전체에 접근)
+
+| 메뉴 | 최고관리자 `super_admin` | 중간관리자 `mid_admin` | 일반 관리자 `admin` | 사용자 `user` |
+|---|---|---|---|---|
+| 대시보드 `admin_dashboard` | read | read | read | - |
+| 수거함 `admin_bins` | read | read | read | - |
+| 조치 요청 관리 `admin_requests` | read, status | read, status | read, status | - |
+| 전처리 결과 관리 `admin_results` | read, apply, download | read, apply, download | read, download | - |
+| 별도 데이터 관리 `admin_raw_data` | read | read | read | - |
+| 회원 관리 `admin_members` | read, create, update, delete, status | read, create, update, status | read, create, update, status | - |
+| 권한·메뉴 관리 `admin_permissions` | read, update | read, update | read, update | - |
+| 대시보드 `dashboard` | - | - | - | read |
+| 수거함 `bins` | - | - | - | read, create |
+| 내 계정(고정) | 접근 | 접근 | 접근 | 접근 |
+
+**기본 위임**(역할 단위, 유효 여부만 켜고 끔, K2·K3): 최고관리자 -> 중간관리자에게 (대상 일반 관리자: 관리자 메뉴 7개 접근과 위 표의 중간관리자 기능, 대상 사용자: 사용자 메뉴 2개 접근과 모든 사용 가능 기능), 최고관리자 -> 일반 관리자에게 (대상 사용자: 사용자 메뉴 2개 접근과 모든 사용 가능 기능). 모두 31개입니다.
+
+- 시드는 여러 번 실행해도 같습니다. 메뉴·권한·위임은 없는 행만 넣으므로 관리자가 바꾼 메뉴 이름·순서·활성 여부, 회수한 권한, 끈 위임을 덮어쓰지 않습니다(메뉴 구조 값만 코드에 맞춥니다). 권한을 회수하면 행을 지우지 않고 `granted`를 끕니다.
+- 권한 검사: 보호 API는 `Depends(require_permission(<메뉴 키>, <기능>))`(`backend/app/permissions/dependencies.py`)로 매 요청 DB에서 확인합니다(캐시 없음, K10). 메뉴와 그 상위 메뉴가 모두 활성이고, 역할에 메뉴 접근권과 그 기능 실행권이 있어야 통과하며, 아니면 403 `FORBIDDEN`입니다. 메뉴 접근을 회수하면 실행권이 남아 있어도 막힙니다. 권한·활성 여부를 바꾸면 다시 로그인하지 않아도 다음 요청부터 적용됩니다. `/api/v1/me` 계열은 로그인만 확인합니다.
+- `/api/v1/admin/*` 아래 API는 관리자 3역할만 쓸 수 있고 `USER`는 403입니다(관리자 로그인 `POST /api/v1/admin/auth/login`은 예외, G4).
+
+| API | 설명 |
+|---|---|
+| `GET /api/v1/auth/permissions` | 내 메뉴: 200 `{"menus": MenuNode[]}`, `MenuNode = {key, name, path, children, actions}`. 역할이 접근할 수 있는 활성 메뉴만 정렬 순서대로(상위가 비활성이면 하위 전체 제외, 볼 하위가 없는 상위도 제외). 상위 메뉴는 `path` null·`actions` 빈 배열, `actions`는 그 역할이 가진 실행권 |
+| `GET /api/v1/admin/permissions/roles` | 역할 4개와 요청자가 관리할 수 있는지(`manageable`). `admin_permissions` read |
+| `GET /api/v1/admin/permissions/roles/{role}` | 대상 역할 영역의 메뉴 트리별 접근권·실행권과 칸마다 바꿀 수 있는지(`editable`). read. 없는 역할 404 |
+| `PUT /api/v1/admin/permissions/roles/{role}/menus/{menu_key}/access` | 메뉴 접근권 부여·회수 `{granted}` -> 200 `{role, menu_key, scope, granted, changed}`. `admin_permissions` update |
+| `PUT /api/v1/admin/permissions/roles/{role}/menus/{menu_key}/actions/{action}` | 기능 실행권 부여·회수 `{granted}`. update |
+| `POST /api/v1/admin/permissions/delegations/search` | 위임 검색 `{grantee_role?, target_role?, menu_key?, is_active?, page, size}` -> `{items, total, page, size}`. read |
+| `POST /api/v1/admin/permissions/delegations` | 위임 생성 `{grantee_role, target_role, menu_key, scope}`(`scope`는 `access` 또는 기능) -> 201. update |
+| `PATCH /api/v1/admin/permissions/delegations/{id}` | 위임 유효 여부 `{is_active}`. 끄면 그 역할은 다음 요청부터 해당 변경을 못 하지만 이미 바꾼 권한은 그대로(K4). update |
+| `POST /api/v1/admin/permissions/history/search` | 권한 이력 `{role?, menu_key?, kind?, changed_from?, changed_to?, page, size}`(`kind`: `permission`·`menu`·`delegation`, 기간은 `changed_from <= 시각 < changed_to`) -> 최신순 `{items, total, page, size}`. read |
+| `GET /api/v1/admin/menus` | 메뉴 전체 트리(키·이름·경로·영역·순서·활성·고정·사용 가능한 기능). 최고관리자만 |
+| `PATCH /api/v1/admin/menus/{menu_key}` | 메뉴 `{name?, sort_order?, is_active?}` 변경(이름 앞뒤 공백 제거 후 1~50자, 순서 0 이상). 최고관리자만. 메뉴 권한이 아니라 역할로만 막으므로 권한·메뉴 관리 메뉴를 꺼도 다시 켤 수 있습니다 |
+
+- 권한 변경 규칙: 대상 역할은 요청자보다 낮아야 합니다(동급·상위·최고관리자 대상은 403). 최고관리자는 하위 세 역할을, 중간관리자·일반 관리자는 자기 역할의 유효한 위임 범위(같은 대상 역할·메뉴·범위) 안만 바꿉니다(밖은 403). 관리자 영역 메뉴는 관리자 역할에만, 사용자 영역 메뉴는 `user`에만 줄 수 있고(400 `MENU_AREA_MISMATCH`), 메뉴에 없는 기능은 400 `ACTION_NOT_AVAILABLE`, 상위 메뉴는 400 `PARENT_MENU_NOT_ASSIGNABLE`, 고정 메뉴는 400 `MENU_FIXED`, 없는 역할·메뉴는 404입니다. 같은 값으로 보내면 변경·이력 없이 200(`changed: false`)이고, 거부되면 아무것도 저장하지 않습니다.
+- 위임 규칙: 위임받는 역할은 요청자보다 낮고 `user`가 아니며 대상 역할은 위임받는 역할보다 낮아야 합니다(400 `INVALID_DELEGATION`, 요청자보다 높거나 같은 역할에 위임은 403). 최고관리자는 그 안에서 자유롭게, 중간관리자는 자기 위임 범위 안에서만 일반 관리자에게 위임합니다. 일반 관리자는 위임을 만들거나 바꿀 수 없습니다(403). 같은 위임은 하나만(409 `DUPLICATE_DELEGATION`).
+- 이력: 권한 부여·회수, 메뉴 설정 변경, 위임 생성·변경마다 1건(변경자·시각·대상 역할·메뉴·범위·부여 여부·변경 전후 값)을 남깁니다.
 
 ### API 공통 계약
 
@@ -171,12 +225,13 @@ backend/
 │   ├── api.py             # /api/v1 라우터 모음(관리자 API는 /api/v1/admin 아래)
 │   ├── models.py          # Alembic이 보는 모델 모음
 │   ├── jobs.py            # 주기 작업 등록 지점
-│   ├── cli.py             # 콘솔 명령: seed(역할 시드), create-superadmin(최초 최고관리자)
+│   ├── cli.py             # 콘솔 명령: seed(역할·메뉴·기본 권한·기본 위임), create-superadmin
 │   ├── core/              # 설정·DB·ORM 믹스인·오류·KST·목록·로그·스케줄러·시계·암호화 공통 모듈
 │   ├── health/            # 기능 폴더 예: router·service·repository·schemas
 │   ├── auth/              # 가입·사용자/관리자 로그인·토큰 쿠키·로그아웃·인증 의존성
 │   ├── members/           # 역할·회원·회원 이력 모델, 입력 규칙, 회원 생성, API 표현 값
-│   └── me/                # 내 정보 조회·수정, 비밀번호 변경, 임시 비밀번호 변경
+│   ├── me/                # 내 정보 조회·수정, 비밀번호 변경, 임시 비밀번호 변경
+│   └── permissions/       # 메뉴·권한 카탈로그, require_permission, 권한·메뉴·위임·이력 API
 ├── alembic/               # 마이그레이션
 ├── scripts/               # init_env.py(.env 생성), setup_local_db.py(DB·계정 준비)
 └── tests/                 # pytest + TestClient (conftest.py에 client·db_session 픽스처)
@@ -203,7 +258,8 @@ backend/
 ```bash
 cd backend
 
-# 1) 역할 시드: 최고관리자·중간관리자·일반 관리자·사용자 4개. 여러 번(동시에) 실행해도 결과가 같습니다.
+# 1) 시드: 역할 4개, 메뉴 19개(2단계), 기본 권한, 기본 위임([권한·메뉴](#권한메뉴) 참고).
+#    여러 번(동시에) 실행해도 결과가 같고, 관리자가 바꾼 메뉴·권한·위임은 덮어쓰지 않습니다.
 uv run python -m app.cli seed
 
 # 2) 최초 최고관리자 1명 생성: 콘솔에서 아이디·표시 이름·이메일·비밀번호(getpass, 두 번)를 묻습니다.
