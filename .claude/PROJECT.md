@@ -14,6 +14,8 @@
 - 백엔드: FastAPI, Pydantic v2, pydantic-settings, SQLAlchemy 2.x(동기) + PyMySQL, Alembic, APScheduler, python-multipart, openpyxl, JWT, Argon2id. 실행은 gunicorn + uvicorn-worker(Windows는 uvicorn)
 - 프런트엔드: React + TypeScript + Redux Toolkit, Vite 개발 서버, dayjs(KST 계산이 필요할 때만). 차트 라이브러리는 자유(U6)
 - DB: 로컬 MariaDB 10 이상, `utf8mb4` + 대소문자 무시 콜레이션. 테스트는 같은 MariaDB의 테스트 스키마(E10)
+  - 이 PC: Homebrew `mariadb@12.3`(12.3 LTS), `127.0.0.1:3306`. 클라이언트는 `/opt/homebrew/opt/mariadb@12.3/bin/mariadb`(PATH에 없음), 설정은 `/opt/homebrew/etc/my.cnf.d/local-port.cnf`
+  - 다른 프로젝트의 Docker 컨테이너 `backend-mariadb-1`도 3306을 쓰므로 둘을 동시에 띄우지 않는다. DB 연결이 엉뚱한 서버로 가면 `docker ps`부터 확인한다.
 - 패키지 매니저: uv(백엔드), npm(프런트엔드)
 
 ## 디렉터리 구조
@@ -62,4 +64,4 @@
 <!-- 반복해서 발생하는 실수나 프로젝트 특유의 함정을 짧게 추가합니다. -->
 - 측정 표본은 2026-09-01 00:00:00 ~ 2026-11-30 08:03:00(KST)이다. 비교 예시 기간 11/28·11/29 00:00~12:00에는 관측이 있지만, 11/30은 08:03 이후 관측이 없다.
 - 샘플 수거함 120개는 모두 `종이팩`이다. 유형 필터와 아이콘을 보여 주려면 가상 유형을 추가한다(S3).
-- 로컬 MariaDB가 아직 설치되어 있지 않다(2026-12-03 기준). 백엔드 테스트 전에 설치와 테스트 스키마 생성이 필요하다.
+- 로컬 MariaDB는 설치·실행 중이지만(포트 3306) 개발 DB, 테스트 스키마, 앱 계정은 아직 없다(2026-12-03 기준). 백엔드 골격을 만들 때 함께 만들고 비밀번호는 `backend/.env`에만 둔다.
