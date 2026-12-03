@@ -32,6 +32,8 @@ ITEM_KEYS = {
     "changed_by_login_id",
     "changed_by_display_name",
     "changed_at",
+    "added_zone_ids",  # 담당 구역 배정 이력(스토리 ⑤)에서만 값이 있다
+    "removed_zone_ids",
 }
 
 
@@ -92,6 +94,7 @@ def test_every_action_is_recorded_once_and_listed_newest_first(
         assert KST_DATETIME.fullmatch(item["changed_at"])
         if item is not role_item:
             assert (item["previous_role"], item["new_role"]) == (None, None)
+        assert (item["added_zone_ids"], item["removed_zone_ids"]) == ([], [])
     times = [item["changed_at"] for item in items]
     assert times == sorted(times, reverse=True)
     assert "fixed@example.com" not in response.text and "newbie@example.com" not in response.text

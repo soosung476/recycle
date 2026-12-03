@@ -218,10 +218,10 @@ uv run ruff format --check .
 | `POST /api/v1/admin/members` | create | 신규 등록 `{login_id, display_name, email, phone, password, password_confirm}` -> 201 상세. 가입과 같은 정규화·검증(400·`field`)과 중복 409(`DUPLICATE_LOGIN_ID`·`DUPLICATE_EMAIL`). 역할 `user`·등록 경로 `admin`·활성으로 만들고, 등록된 회원은 사용자 로그인을 씁니다 |
 | `PATCH /api/v1/admin/members/{member_id}` | update | 정보 수정 `{display_name?, email?, phone?}`(보낸 항목만, `phone`이 `null`·빈 값이면 삭제) -> 200 상세. 내 정보 수정과 같은 검증, 다른 회원의 이메일 409 `DUPLICATE_EMAIL`, 그 밖의 필드 400 |
 | `PUT /api/v1/admin/members/{member_id}/status` | status | `{status: active\|inactive}` -> 200 상세. 비활성화하면 그 회원의 모든 로그인(토큰 묶음)을 폐기해 남은 액세스·리프레시 토큰이 다음 요청부터 401이고 로그인도 401 `INVALID_CREDENTIALS`입니다. 다시 활성화하면 로그인할 수 있습니다. 같은 상태면 변경·이력 없이 200 |
-| `PUT /api/v1/admin/members/{member_id}/role` | update | `{role}` -> 200 상세. 현재 역할과 새 역할이 모두 요청자보다 낮아야 하고(아니면 403), `super_admin`은 누구에게도 줄 수 없습니다(400 `ROLE_NOT_ASSIGNABLE`, K7). 계정당 역할 하나(G9)이고, 로그인은 유지된 채 다음 요청부터 새 역할의 메뉴·권한이 적용됩니다(A13). 같은 역할이면 변경·이력 없이 200 |
+| `PUT /api/v1/admin/members/{member_id}/role` | update | `{role}` -> 200 상세. 현재 역할과 새 역할이 모두 요청자보다 낮아야 하고(아니면 403), `super_admin`은 누구에게도 줄 수 없습니다(400 `ROLE_NOT_ASSIGNABLE`, K7). 계정당 역할 하나(G9)이고, 로그인은 유지된 채 다음 요청부터 새 역할의 메뉴·권한이 적용됩니다(A13). 같은 역할이면 변경·이력 없이 200. 사용자를 관리자 역할로 바꾸면 남은 담당 구역을 모두 해제하고 `assign_zones` 이력도 남깁니다 |
 | `DELETE /api/v1/admin/members/{member_id}` | delete | 소프트 삭제(`deleted_at`만 표시, E2·K5) -> 204. 모든 로그인을 폐기하고, 이후 상세·변경은 404, 검색에서 빠지며 로그인은 401 `INVALID_CREDENTIALS`입니다. 다시 삭제하면 404 |
 | `POST /api/v1/admin/members/{member_id}/temporary-password` | update | 임시 비밀번호 발급(A15) -> 200 `{temporary_password}`(16자, 헷갈리는 `0`·`O`·`o`·`1`·`l`·`I` 없음, `Cache-Control: no-store`). **한 번만** 보여 주며 DB에는 Argon2id 해시만 저장하고 이력·로그에도 남기지 않습니다. 변경 필요 표시를 켜고 로그인 잠금(실패 수·잠금 시각)을 풀어 줍니다. 그 회원은 임시 비밀번호로 로그인한 뒤 `PUT /api/v1/me/password/temporary`로 바꿔야 다른 API를 씁니다(기존 로그인도 다음 요청부터 같은 제한) |
-| `POST /api/v1/admin/members/{member_id}/history` | read | 회원 이력 `{page, size}` -> 최신순 `{items, total, page, size}`. 항목 `{id, action, changed_fields, previous_role, new_role, changed_by_login_id, changed_by_display_name, changed_at}`. 삭제된 회원의 이력도 조회합니다(없는 ID는 404) |
+| `POST /api/v1/admin/members/{member_id}/history` | read | 회원 이력 `{page, size}` -> 최신순 `{items, total, page, size}`. 항목 `{id, action, changed_fields, previous_role, new_role, changed_by_login_id, changed_by_display_name, changed_at, added_zone_ids, removed_zone_ids}`(`added_zone_ids`·`removed_zone_ids`는 담당 구역 배정 이력에만 값이 있음). 삭제된 회원의 이력도 조회합니다(없는 ID는 404) |
 
 - **관리 가능 대상**(위임 범위, 명세 5절 역할표): 바꾸는 API(정보 수정·상태 변경·역할 변경·삭제·임시 비밀번호 발급)는 대상 회원의 역할이 요청자 역할보다 낮을 때만 됩니다.
 
@@ -235,7 +235,27 @@ uv run ruff format --check .
 - **마지막 활성 최고관리자**(명세 7.1 '최초 최고관리자', K7): 대상이 마지막 활성(삭제되지 않은) 최고관리자이면 비활성화·삭제·역할 변경은 요청자와 무관하게 409 `LAST_SUPER_ADMIN`입니다(관리 가능 대상 검사보다 먼저). 이 세 변경은 같은 트랜잭션에서 최고관리자 역할 행을 잠그고(SELECT … FOR UPDATE) 활성 인원을 센 뒤 바꾸므로, 동시에 와도 활성 최고관리자가 0명이 되지 않습니다.
 - 검사 순서: 없거나 삭제된 회원 404 -> 마지막 활성 최고관리자 409 -> 관리 가능 대상 403 -> 같은 값이면 변경 없이 200.
 - **삭제한 회원의 아이디·이메일은 다시 쓸 수 없습니다.** 소프트 삭제라 행이 남고, 아이디·이메일(HMAC) 고유 제약이 그대로 걸리므로 같은 아이디·이메일로 가입·등록하면 409입니다.
-- 이력(E4): 등록(`admin_create`), 정보 수정(`admin_update_profile`), 활성화·비활성화(`activate`·`deactivate`), 역할 변경(`change_role`), 삭제(`delete`), 임시 비밀번호 발급(`issue_temporary_password`)마다 대상·작업자·작업 종류·바뀐 항목 이름·시각을 1건 남깁니다. 이메일·휴대전화·비밀번호 값은 남기지 않고, 역할 변경만 이전·새 역할(DB에는 `role:USER->ADMIN`)을 남깁니다. 본인 작업(`signup`·`update_profile`·`change_password`·`change_temporary_password`)과 콘솔 시드(`create_super_admin`, 작업자 없음)도 같은 이력에 보입니다.
+- 이력(E4): 등록(`admin_create`), 정보 수정(`admin_update_profile`), 활성화·비활성화(`activate`·`deactivate`), 역할 변경(`change_role`), 삭제(`delete`), 임시 비밀번호 발급(`issue_temporary_password`), 담당 구역 배정(`assign_zones`)마다 대상·작업자·작업 종류·바뀐 항목 이름·시각을 1건 남깁니다. 이메일·휴대전화·비밀번호 값은 남기지 않고, 역할 변경만 이전·새 역할(DB에는 `role:USER->ADMIN`)을 남깁니다. 본인 작업(`signup`·`update_profile`·`change_password`·`change_temporary_password`)과 콘솔 시드(`create_super_admin`, 작업자 없음)도 같은 이력에 보입니다.
+
+### 별도 데이터 관리·구역·담당 구역
+
+원본 CSV는 콘솔 명령으로 적재하고([샘플 CSV 적재](#샘플-csv-적재)), 웹에서는 파일별로 **조회만** 합니다(원본의 화면 등록·수정·삭제 없음). 별도 데이터 관리 API는 관리자 3역할만 쓰고(`user`는 403) 메뉴 `admin_raw_data`의 read 실행권을 매 요청 확인합니다(회수하면 403).
+
+| API | 권한 | 설명 |
+|---|---|---|
+| `GET /api/v1/admin/raw-data/files` | admin_raw_data read | `{files: [{kind, table, headers, row_count, last_loaded_at, loads}]}`. `kind`는 `master`·`measurements`·`collections` 순, `table`은 `raw_bins`·`raw_bin_measurements`·`raw_bin_collections`, `headers`는 CSV 헤더 순서, `loads`는 적재 기록(최신순) `{id, file_name, loaded_at, total_rows, inserted, duplicates, conflicts, errors}` |
+| `POST /api/v1/admin/raw-data/bins/search` | admin_raw_data read | master 검색 `{loaded_from?, loaded_to?, bin_id?, bin_name?, zone_id?, zone_name?, bin_type?, threshold_min?, threshold_max?, page, size}` -> `{items, total, page, size}`, bin_id 오름차순. master는 업무 날짜가 없어 **적재 시각**으로 기간을 거릅니다 |
+| `POST /api/v1/admin/raw-data/measurements/search` | admin_raw_data read | 측정 검색 `{measured_from?, measured_to?, measurement_id?, bin_id?, fill_min?, fill_max?, page, size}`, 측정 시각 내림차순(같으면 measurement_id 오름차순) |
+| `POST /api/v1/admin/raw-data/collections/search` | admin_raw_data read | 수거 검색 `{collected_from?, collected_to?, collection_id?, bin_id?, page, size}`, 수거 시각 내림차순(같으면 collection_id 오름차순) |
+| `GET /api/v1/admin/zones` | 관리자 3역할(메뉴 권한 불필요) | 구역 목록 `{zones: [{zone_id, zone_name, bin_count}]}`(raw_bins 기준, zone_id 순). 이름이 같은 구역(운정1동 행정복지센터 PZ002·PZ005, 월롱면 행정복지센터 PZ004·PZ015)도 zone_id로 나눠 그대로 줍니다(이름 뒤 ID 붙이기는 화면, S4) |
+| `GET /api/v1/admin/members/{member_id}/zones` | admin_members read | 회원 담당 구역 `{zones: [{zone_id, zone_name}]}`(zone_id 순). 없거나 삭제된 회원 404 |
+| `PUT /api/v1/admin/members/{member_id}/zones` | admin_members update | 담당 구역 **전체 교체** `{zone_ids: string[]}` -> 200 같은 형태. 빈 배열이면 모두 해제 |
+
+- 검색 항목은 CSV 헤더 열과 출처 `file_name`(입력 파일명)·`source_row`(헤더를 1행으로 센 CSV 줄 번호)·`loaded_at`(적재 시각)입니다. 수치는 JSON 숫자입니다.
+- 필터(명세 7.3절): ID·코드·분류(`bin_id`·`zone_id`·`bin_type`·`measurement_id`·`collection_id`)는 **정확히 일치**(대소문자 구분), 이름(`bin_name`·`zone_name`)은 **부분 일치**(대소문자 무시, `%`·`_`는 글자 그대로), 수치는 최소·최대를 **포함**하는 범위, 시각은 KST `시작 <= 값 < 종료`(한쪽만 주면 그쪽만)이고 모든 조건은 함께(AND) 적용합니다. 문자열 조건은 앞뒤 공백을 지우고 빈 값은 조건 없음입니다.
+- 오류: 시각 형식 위반 400 `INVALID_DATETIME`(예: `measured_from: "2026-11-28"`), 시작 >= 종료 400 `INVALID_RANGE`(`field`: 종료 쪽), 최소 > 최대 400 `INVALID_NUMBER_RANGE`(`field`: 최대 쪽), 알 수 없는 필드 400.
+- 담당 구역(K6): 대상은 `user` 역할 회원만입니다(관리자 역할 대상은 400 `ZONE_ASSIGNMENT_NOT_ALLOWED`, 관리자는 늘 전체 구역). [관리 가능 대상](#관리자-회원-관리) 규칙(요청자보다 낮은 역할만, 아니면 403)과 없는·삭제된 회원 404를 따르고, raw_bins에 없는 zone_id나 중복 값은 400(`field: zone_ids`)입니다. 검사 순서는 404 -> 403 -> `ZONE_ASSIGNMENT_NOT_ALLOWED` -> 없는 zone_id입니다. 바뀌면 회원 이력에 `assign_zones`(바뀐 항목 `zones`, `added_zone_ids`·`removed_zone_ids`) 1건을 남기고, 같은 구성이면 변경·이력 없이 200입니다. 해제는 소프트 삭제(`member_zone.deleted_at`)이고 다시 배정하면 같은 행을 되살립니다. 사용자를 관리자 역할로 바꾸면 같은 트랜잭션에서 배정을 모두 해제하고 `assign_zones` 이력(`removed_zone_ids`)을 남기므로, 관리자 역할 회원에게는 배정이 남지 않고 다시 사용자로 바꿔도 예전 배정이 되살아나지 않습니다.
+- 이후 사용자 조회 API는 `app.zones.service.get_zone_scope(db, member)`로 담당 구역 조건을 붙입니다. 관리자 3역할은 `all_zones=True`(전체), 사용자는 배정된 `zone_ids` 집합(비어 있으면 '담당 구역이 없습니다')입니다.
 
 ### API 공통 계약
 
@@ -255,14 +275,16 @@ backend/
 │   ├── api.py             # /api/v1 라우터 모음(관리자 API는 /api/v1/admin 아래)
 │   ├── models.py          # Alembic이 보는 모델 모음
 │   ├── jobs.py            # 주기 작업 등록 지점
-│   ├── cli.py             # 콘솔 명령: seed(역할·메뉴·기본 권한·기본 위임), create-superadmin
+│   ├── cli.py             # 콘솔 명령: seed(역할·메뉴·기본 권한·기본 위임), create-superadmin, load-raw
 │   ├── core/              # 설정·DB·ORM 믹스인·오류·KST·목록·로그·스케줄러·시계·암호화 공통 모듈
 │   ├── health/            # 기능 폴더 예: router·service·repository·schemas
 │   ├── auth/              # 가입·사용자/관리자 로그인·토큰 쿠키·로그아웃·인증 의존성
 │   ├── members/           # 역할·회원·회원 이력 모델, 입력 규칙, 회원 생성, API 표현 값
 │   ├── me/                # 내 정보 조회·수정, 비밀번호 변경, 임시 비밀번호 변경
 │   ├── permissions/       # 메뉴·권한 카탈로그, require_permission, 권한·메뉴·위임·이력 API
-│   └── admin_members/     # 관리자 회원 관리: 검색·상세·등록·수정·상태·역할·삭제·임시 비밀번호·이력
+│   ├── admin_members/     # 관리자 회원 관리: 검색·상세·등록·수정·상태·역할·삭제·임시 비밀번호·이력·담당 구역
+│   ├── raw_data/          # 원본 CSV 적재(loader)·적재 기록·별도 데이터 관리 조회 API
+│   └── zones/             # 구역 목록, 회원-구역 테이블, 담당 구역 범위(get_zone_scope)
 ├── alembic/               # 마이그레이션
 ├── scripts/               # init_env.py(.env 생성), setup_local_db.py(DB·계정 준비)
 └── tests/                 # pytest + TestClient (conftest.py에 client·db_session 픽스처)
@@ -304,4 +326,48 @@ uv run python -m app.cli create-superadmin
 
 ### 샘플 CSV 적재
 
-이후 작성합니다.
+원본 CSV 5개를 로컬 MariaDB 테이블에 적재합니다(S6, 최초 1회). 마이그레이션(`uv run alembic upgrade head`) 뒤 `backend/`에서 **이 순서대로** 실행합니다. master를 먼저 적재해야 이력 파일을 적재할 수 있고, 갱신 파일은 원본과 같은 `--kind`로 적재합니다. 입력 파일은 수정하지 않습니다.
+
+```bash
+cd backend
+uv run python -m app.cli load-raw --kind master       "../재활용_수거_우선순위/샘플 CSV/master.csv"
+uv run python -m app.cli load-raw --kind measurements "../재활용_수거_우선순위/샘플 CSV/measurements.csv"
+uv run python -m app.cli load-raw --kind collections  "../재활용_수거_우선순위/샘플 CSV/collections.csv"
+uv run python -m app.cli load-raw --kind measurements "../재활용_수거_우선순위/샘플 CSV/measurements_update.csv"
+uv run python -m app.cli load-raw --kind collections  "../재활용_수거_우선순위/샘플 CSV/collections_update.csv"
+```
+
+기대 결과(명령마다 건수 요약을 출력하고 종료 코드 0):
+
+| 순서 | 파일 | 출력(전체·적재·중복·충돌·오류) | 테이블 행 수(누적) |
+|---|---|---|---|
+| 1 | `master.csv` | 120 · 120 · 0 · 0 · 0 | `raw_bins` 120(구역 15개, 유형 `종이팩` 80·`투명페트병` 40) |
+| 2 | `measurements.csv` | 50,000 · 49,999 · **1** · 0 · 0 | `raw_bin_measurements` 49,999 |
+| 3 | `collections.csv` | 5,000 · 5,000 · 0 · 0 · 0 | `raw_bin_collections` 5,000 |
+| 4 | `measurements_update.csv` | 1 · 1 · 0 · 0 · 0(`ME-CHECK-NEW`) | `raw_bin_measurements` **50,000** |
+| 5 | `collections_update.csv` | 1 · 1 · 0 · 0 · 0(`CO-CHECK-NEW`) | `raw_bin_collections` **5,001** |
+
+- 중복 1건은 `measurements.csv` 45001행 `ME-CHECK-001`(44997행과 같은 ID·같은 값)이며 `raw_load_issues`에 `DUPLICATE`로 남고 한 번만 적재됩니다. 개발 PC에서 `measurements.csv` 적재는 약 1.4초였습니다(2026-12-03 측정, 목표 1분 이내).
+- 확인 SQL 예:
+
+  ```sql
+  SELECT COUNT(*), COUNT(DISTINCT zone_id) FROM raw_bins;                -- 120, 15
+  SELECT bin_type, COUNT(*) FROM raw_bins GROUP BY bin_type;             -- 종이팩 80, 투명페트병 40
+  SELECT COUNT(*) FROM raw_bin_measurements;                             -- 50000
+  SELECT COUNT(*) FROM raw_bin_collections;                              -- 5001
+  SELECT issue_type, source_row, raw_value FROM raw_load_issues;         -- DUPLICATE, 45001, ME-CHECK-001
+  SELECT file_name, total_rows, inserted_rows, duplicate_rows FROM raw_load_files ORDER BY loaded_at, id;
+  ```
+
+**적재 규칙**(명세 2절·7.3절·7.5절)
+
+- CSV는 UTF-8(BOM 허용), 쉼표 구분, 첫 행 헤더입니다. 헤더가 명세 2절 순서와 **정확히** 같지 않거나, UTF-8로 읽을 수 없거나, 이력 파일인데 master가 비어 있으면 그 파일은 아무것도 적재하지 않고 종료 코드 1로 끝납니다.
+- 값은 모두 문자열로 읽어 ID 앞자리 0을 지키고(`B007`, `0012`), 앞뒤 공백만 지웁니다. ID·코드·분류 열은 대소문자까지 그대로 비교합니다(이진 콜레이션).
+- 행마다 하나로 판정해 문제 행은 적재하지 않고 `raw_load_issues`(입력 행 번호·종류·열 이름·사유·원래 값)에 남깁니다. 원래 값이 2,000자를 넘으면 앞부분만 남기고 `…(잘림)`을 붙입니다(긴 값 하나 때문에 파일 전체가 실패하지 않음).
+  - `INVALID`: 열 개수가 헤더와 다름, 필수값 공백, 길이 초과(ID 50자·이름 100자), `YYYY-MM-DD HH:mm:ss`가 아닌 시각(없는 날짜 포함), 숫자가 아니거나 0~100 밖이거나 소수 셋째 자리 이하가 있는 `fill_pct`·`threshold_pct`
+  - `UNKNOWN_BIN`: 이력의 `bin_id`가 master에 없음
+  - `DUPLICATE`: 같은 ID·같은 값이 이미 있거나 같은 파일에 다시 나옴(한 번만 씀, 수치는 값으로 비교해 `80`과 `80.00`은 같음)
+  - `CONFLICT`: 같은 ID·다른 값(기존 행 유지)
+- 원본 행마다 입력 파일 기록 ID(`load_file_id`)·입력 행 번호(`source_row`, 헤더가 1행)·적재 시각(`loaded_at`)이 있습니다. 적재 파일 기록(`raw_load_files`)에는 종류·원래 파일명·내용 SHA-256·전체 행 수·적재·중복·충돌·오류 건수·적재 시각·상태(`COMPLETED`·`COMPLETED_WITH_ISSUES`)를 남깁니다. 빈 줄은 행으로 세지 않습니다.
+- 한 파일의 적재는 한 트랜잭션입니다. **같은 종류·같은 내용(SHA-256)의 파일을 다시 적재하면** 아무것도 바꾸지 않고 "같은 내용의 파일을 이미 적재했습니다"를 출력한 뒤 0으로 끝나므로 원본 행 수가 바뀌지 않습니다. 내용이 다른 파일의 겹치는 행은 위 `DUPLICATE`·`CONFLICT` 규칙을 따릅니다.
+- 원본을 다시 적재하려면 원본 테이블을 비워야 합니다(이 스토리 범위에 삭제 기능은 없음). 웹앱의 대시보드는 원본이 아니라 반영한 SYNCBOX 결과(Excel)를 조회합니다.

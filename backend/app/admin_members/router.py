@@ -9,6 +9,8 @@
   `POST /{member_id}/temporary-password`
 - status: 활성·비활성 `PUT /{member_id}/status`
 - delete: 삭제(소프트) `DELETE /{member_id}`
+- 담당 구역(K6): 조회 `GET /{member_id}/zones`(read), 전체 교체 `PUT /{member_id}/zones`(update).
+  사용자를 관리자 역할로 바꾸면(`PUT /{member_id}/role`) 남은 배정은 모두 해제된다.
 """
 
 import uuid
@@ -36,6 +38,7 @@ from app.core.pagination import Page
 from app.members.models import Member
 from app.permissions.catalog import Action, MenuKey
 from app.permissions.dependencies import require_permission
+from app.zones.schemas import AssignZonesRequest, MemberZonesResponse
 
 router = APIRouter(prefix="/members", tags=["admin-members"])
 
@@ -194,3 +197,31 @@ def read_member_history(
     member_id: MemberIdPath, body: MemberHistoryRequest, member: CanRead, db: DbSession
 ) -> Page[MemberHistoryItem]:
     return service.history(db, member_id, body)
+
+
+@router.get(
+    "/{member_id}/zones",
+    response_model=MemberZonesResponse,
+    summary="회원 담당 구역(K6, zone_id 순)",
+    responses=error_responses(400, 401, 403, 404),
+)
+def read_member_zones(
+    member_id: MemberIdPath, member: CanRead, db: DbSession
+) -> MemberZonesResponse:
+    return service.get_zones(db, member_id)
+
+
+@router.put(
+    "/{member_id}/zones",
+    response_model=MemberZonesResponse,
+    summary="회원 담당 구역 전체 교체(사용자 역할만, 빈 배열이면 모두 해제)",
+    responses=error_responses(400, 401, 403, 404, 409),
+)
+def assign_member_zones(
+    member_id: MemberIdPath,
+    body: AssignZonesRequest,
+    member: CanUpdate,
+    db: DbSession,
+    clock: ClockDep,
+) -> MemberZonesResponse:
+    return service.assign_zones(db, member, member_id, body.zone_ids, clock())

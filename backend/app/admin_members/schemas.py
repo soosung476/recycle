@@ -38,6 +38,7 @@ class MemberHistoryAction(StrEnum):
     CHANGE_ROLE = "change_role"
     DELETE = "delete"
     ISSUE_TEMPORARY_PASSWORD = "issue_temporary_password"
+    ASSIGN_ZONES = "assign_zones"
 
     @classmethod
     def of(cls, action: str) -> "MemberHistoryAction":
@@ -165,10 +166,17 @@ class MemberHistoryItem(BaseModel):
     id: uuid.UUID
     action: MemberHistoryAction
     changed_fields: list[str] = Field(
-        description="바뀐 항목 이름(값은 없음). 예: display_name·email·phone·status·role·password"
+        description="바뀐 항목 이름(값은 없음). 예: display_name·email·phone·status·role·password·"
+        "zones"
     )
     previous_role: ApiRole | None = Field(description="역할 변경의 이전 역할(그 밖에는 null)")
     new_role: ApiRole | None = Field(description="역할 변경의 새 역할(그 밖에는 null)")
+    added_zone_ids: list[str] = Field(
+        description="담당 구역 배정(assign_zones)에서 추가한 zone_id(그 밖에는 빈 목록)"
+    )
+    removed_zone_ids: list[str] = Field(
+        description="담당 구역 배정(assign_zones)에서 해제한 zone_id(그 밖에는 빈 목록)"
+    )
     changed_by_login_id: str | None = Field(description="작업자 아이디(콘솔 시드는 null)")
     changed_by_display_name: str | None
     changed_at: KSTDateTime

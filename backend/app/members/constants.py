@@ -54,3 +54,6 @@ class MemberAction(StrEnum):
     CHANGE_ROLE = "CHANGE_ROLE"  # 역할 변경(바뀐 항목에 `role:<이전 코드>-><새 코드>`)
     DELETE = "DELETE"  # 소프트 삭제
     ISSUE_TEMPORARY_PASSWORD = "ISSUE_TEMPORARY_PASSWORD"  # 임시 비밀번호 발급(값은 남기지 않음)
+    # 담당 구역 배정(스토리 ⑤, K6): 바뀐 항목에 `zones:+<추가 id>|-<해제 id>`(zone_id는 퍼센트
+    # 인코딩, 예 `zones:+PZ001|-PZ003`). 사용자를 관리자 역할로 바꿔 배정을 모두 해제할 때도 남긴다.
+    ASSIGN_ZONES = "ASSIGN_ZONES"

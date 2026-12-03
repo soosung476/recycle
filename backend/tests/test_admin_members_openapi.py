@@ -183,6 +183,8 @@ def test_component_schemas(openapi: dict[str, Any]) -> None:
         "changed_by_login_id",
         "changed_by_display_name",
         "changed_at",
+        "added_zone_ids",
+        "removed_zone_ids",
     }
     assert set(schemas["AdminMemberSearchRequest"]["properties"]) == {
         "keyword",

@@ -55,6 +55,19 @@ def to_kst_naive(value: datetime) -> datetime:
     return value.replace(microsecond=0)
 
 
+def parse_kst_text(value: str) -> datetime | None:
+    """정확히 `YYYY-MM-DD HH:mm:ss`인 문자열 -> `datetime`. 형식이 다르거나 없는 날짜면 None.
+
+    파일 값 검사(원본 CSV 적재 등)처럼 예외 대신 결과로 판단할 때 쓴다.
+    """
+    if not _DATETIME_PATTERN.fullmatch(value):
+        return None
+    try:
+        return datetime.strptime(value, DATETIME_FORMAT)
+    except ValueError:
+        return None  # 2026-02-30 같은 존재하지 않는 날짜
+
+
 def parse_kst_datetime(value: Any) -> datetime:
     """API 입력 검증기. `YYYY-MM-DD HH:mm:ss` 문자열만 받는다.
 
@@ -63,11 +76,10 @@ def parse_kst_datetime(value: Any) -> datetime:
     """
     if isinstance(value, datetime):
         return to_kst_naive(value)
-    if isinstance(value, str) and _DATETIME_PATTERN.fullmatch(value):
-        try:
-            return datetime.strptime(value, DATETIME_FORMAT)
-        except ValueError:
-            pass  # 2026-02-30 같은 존재하지 않는 날짜
+    if isinstance(value, str):
+        parsed = parse_kst_text(value)
+        if parsed is not None:
+            return parsed
     raise PydanticCustomError(ErrorCode.INVALID_DATETIME.lower(), INVALID_DATETIME_MESSAGE)
 
 

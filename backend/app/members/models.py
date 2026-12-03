@@ -9,7 +9,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CHAR, Boolean, ForeignKey, Integer, String
+from sqlalchemy import CHAR, Boolean, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.kst import now_kst
@@ -74,7 +74,8 @@ class MemberHistory(UUIDPrimaryKeyMixin, Base):
         UUIDBinary(), ForeignKey("member.id"), nullable=True, index=True
     )
     action: Mapped[str] = mapped_column(String(40), nullable=False)
-    changed_fields: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # TEXT: 담당 구역 배정(스토리 ⑤)은 추가·해제한 zone_id 목록까지 남기므로 255자를 넘을 수 있다
+    changed_fields: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         KSTDateTimeColumn(), nullable=False, default=now_kst, index=True
     )

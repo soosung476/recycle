@@ -13,6 +13,14 @@ from app.permissions.models import (
     RoleMenuAccess,
     RoleMenuAction,
 )
+from app.raw_data.models import (
+    RawBin,
+    RawBinCollection,
+    RawBinMeasurement,
+    RawLoadFile,
+    RawLoadIssue,
+)
+from app.zones.models import MemberZone
 
 __all__ = [
     "Base",
@@ -20,8 +28,14 @@ __all__ = [
     "LoginHistory",
     "Member",
     "MemberHistory",
+    "MemberZone",
     "Menu",
     "PermissionHistory",
+    "RawBin",
+    "RawBinCollection",
+    "RawBinMeasurement",
+    "RawLoadFile",
+    "RawLoadIssue",
     "RefreshToken",
     "RefreshTokenFamily",
     "Role",

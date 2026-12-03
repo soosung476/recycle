@@ -6,6 +6,8 @@
   관리자 3역할만 통과하고 `USER`는 403이다(G4). 각 API는 여기에 더해
   `require_permission(<메뉴>, <기능>)`으로 메뉴 권한을 검사한다. 예:
     admin_protected_router.include_router(admin_members_router)
+admin_protected_router.include_router(admin_raw_data_router)
+admin_protected_router.include_router(admin_zones_router)
 """
 
 from fastapi import APIRouter, Depends
@@ -20,6 +22,8 @@ from app.permissions.dependencies import require_admin_role
 from app.permissions.router import admin_menus_router
 from app.permissions.router import admin_router as admin_permissions_router
 from app.permissions.router import router as permissions_router
+from app.raw_data.router import router as admin_raw_data_router
+from app.zones.router import router as admin_zones_router
 
 API_PREFIX = "/api/v1"
 ADMIN_PREFIX = "/admin"
@@ -28,6 +32,8 @@ admin_protected_router = APIRouter(dependencies=[Depends(require_admin_role)])
 admin_protected_router.include_router(admin_permissions_router)
 admin_protected_router.include_router(admin_menus_router)
 admin_protected_router.include_router(admin_members_router)
+admin_protected_router.include_router(admin_raw_data_router)
+admin_protected_router.include_router(admin_zones_router)
 
 admin_router = APIRouter(prefix=ADMIN_PREFIX)
 admin_router.include_router(admin_auth_router)

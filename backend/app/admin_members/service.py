@@ -12,6 +12,10 @@
   변경·이력 없이 200. 거부되면 아무것도 저장하지 않는다.
 - 이력(E4): 작업마다 대상·작업자·작업 종류·바뀐 항목 이름·시각을 남긴다. 이메일·휴대전화·비밀번호
   값은 남기지 않는다. 역할 변경만 바뀐 항목에 `role:<이전 코드>-><새 코드>`를 남긴다.
+- 담당 구역(K6, 스토리 ⑤): 조회는 read, 배정(전체 교체)은 update. 배정 대상은 `USER`만(관리자 역할은
+  400 `ZONE_ASSIGNMENT_NOT_ALLOWED`)이고 관리 가능 대상 규칙을 따른다. raw_bins에 없는 zone_id는 400
+  (field: zone_ids). 바뀌면 이력 `ASSIGN_ZONES`(바뀐 항목 `zones:+<추가>|-<해제>`)를 남긴다.
+  사용자를 관리자 역할로 바꾸면 남은 배정을 모두 해제하고 같은 이력을 남긴다.
 
 동시성(MariaDB REPEATABLE READ, `innodb_snapshot_isolation=ON`): 인증·권한 확인 조회 트랜잭션을
 끝내고(rollback), 새 트랜잭션의 첫 문장으로 잠금 읽기를 한다. 상태 변경·역할 변경·삭제는 먼저
@@ -68,6 +72,9 @@ from app.members.schemas import (
     role_code_of,
 )
 from app.permissions.service import Actor
+from app.zones import repository as zones_repository
+from app.zones import service as zones_service
+from app.zones.schemas import MemberZonesResponse
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +111,15 @@ def parse_changed_fields(value: str | None) -> tuple[list[str], ApiRole | None, 
             old_code, _, new_code = change.partition(_ROLE_CHANGE_ARROW)
             previous, new = api_role(RoleCode(old_code)), api_role(RoleCode(new_code))
     return names, previous, new
+
+
+def zone_changes(value: str | None) -> zones_service.ZoneChange:
+    """이력의 바뀐 항목에서 담당 구역 추가·해제 목록(담당 구역 배정이 아니면 빈 목록)."""
+    for entry in (value or "").split(","):
+        name, _, change = entry.partition(":")
+        if name == zones_service.ZONES_FIELD:
+            return zones_service.parse_zone_change(change)
+    return zones_service.ZoneChange(added=(), removed=())
 
 
 # ---- 관리 가능 대상 ----
@@ -253,6 +269,7 @@ def history(
     items = []
     for row in rows:
         names, previous, new = parse_changed_fields(row.history.changed_fields)
+        zones = zone_changes(row.history.changed_fields)
         items.append(
             MemberHistoryItem(
                 id=row.history.id,
@@ -260,6 +277,8 @@ def history(
                 changed_fields=names,
                 previous_role=previous,
                 new_role=new,
+                added_zone_ids=list(zones.added),
+                removed_zone_ids=list(zones.removed),
                 changed_by_login_id=row.actor_login_id,
                 changed_by_display_name=row.actor_display_name,
                 changed_at=row.history.created_at,
@@ -361,13 +380,17 @@ def change_status(
 def change_role(
     db: Session, member: Member, member_id: uuid.UUID, role: ApiRole, now: datetime
 ) -> AdminMemberDetail:
-    """역할 변경(G9: 계정당 하나). 로그인은 유지되고 다음 요청부터 새 역할의 권한이 적용된다."""
+    """역할 변경(G9: 계정당 하나). 로그인은 유지되고 다음 요청부터 새 역할의 권한이 적용된다.
+
+    담당 구역은 `USER`만 가지므로(K6) 관리자 역할로 바꾸면 남은 배정을 같은 트랜잭션에서 모두
+    해제하고 이력 `ASSIGN_ZONES`를 함께 남긴다(다시 사용자로 바꿔도 예전 배정이 되살아나지 않음).
+    """
     if role is ApiRole.SUPER_ADMIN:
         raise BadRequestError(code=ErrorCode.ROLE_NOT_ASSIGNABLE, field="role")
     actor = Actor.of(member)
     new_code = role_code_of(role)
 
-    def write() -> tuple[Member, str | None]:
+    def write() -> tuple[Member, str | None, zones_service.ZoneChange | None]:
         target = _locked_target(db, member_id, serialize_super_admins=True)
         _check_not_last_super_admin(db, target)
         _check_manageable(actor, target)
@@ -379,17 +402,32 @@ def change_role(
         old_role = target.role
         if old_role.id == new_role.id:
             db.commit()  # 바뀐 것 없이 잠금만 푼다
-            return target, None
+            return target, None, None
         target.role = new_role
         change = role_change_field(old_role.role_code, new_role.role_code)
         _add_history(db, target, actor, MemberAction.CHANGE_ROLE, now, [change])
+        released = None
+        if new_role.role_code is not RoleCode.USER:
+            released = zones_service.replace_member_zones(
+                db, member_id=target.id, zone_ids=[], actor_member_id=actor.member_id, now=now
+            )
+            if released.changed:
+                field = released.history_field()
+                _add_history(db, target, actor, MemberAction.ASSIGN_ZONES, now, [field])
         db.commit()
-        return target, change
+        return target, change, released
 
-    target, change = _run_write(db, "회원 역할 변경", write)
+    target, change, released = _run_write(db, "회원 역할 변경", write)
     if change is not None:
         logger.info(
             "관리자 회원 역할 변경: actor=%s member_id=%s %s", actor.member_id, target.id, change
+        )
+    if released is not None and released.changed:
+        logger.info(
+            "관리자 역할 변경으로 담당 구역 해제: actor=%s member_id=%s removed=%s",
+            actor.member_id,
+            target.id,
+            ",".join(released.removed),
         )
     return _detail(target, actor, now)
 
@@ -436,3 +474,57 @@ def issue_temporary_password(
     _run_write(db, "임시 비밀번호 발급", write)
     logger.info("관리자 임시 비밀번호 발급: actor=%s member_id=%s", actor.member_id, member_id)
     return temporary
+
+
+# ---- 담당 구역(K6) ----
+
+
+def get_zones(db: Session, member_id: uuid.UUID) -> MemberZonesResponse:
+    """회원의 담당 구역. 없거나 삭제된 회원은 404."""
+    target = members_repository.get_member(db, member_id)
+    if target is None or target.is_deleted:
+        raise _not_found()
+    return zones_service.member_zones(db, member_id)
+
+
+def assign_zones(
+    db: Session, member: Member, member_id: uuid.UUID, zone_ids: list[str], now: datetime
+) -> MemberZonesResponse:
+    """담당 구역 전체 교체(빈 목록이면 모두 해제). 같은 구성이면 변경·이력 없이 200.
+
+    검사 순서: 없는·삭제된 회원 404 -> 관리 가능 대상 403 -> 사용자 역할이 아님 400
+    `ZONE_ASSIGNMENT_NOT_ALLOWED` -> raw_bins에 없는 zone_id 400(field: zone_ids).
+    """
+    actor = Actor.of(member)
+
+    def write() -> zones_service.ZoneChange:
+        target = _locked_target(db, member_id)
+        _check_manageable(actor, target)
+        if target.role.role_code is not RoleCode.USER:
+            raise BadRequestError(code=ErrorCode.ZONE_ASSIGNMENT_NOT_ALLOWED)
+        if set(zone_ids) - zones_repository.existing_zone_ids(db, zone_ids):
+            raise BadRequestError(
+                "구역 목록에 없는 zone_id가 있습니다.",
+                code=ErrorCode.VALIDATION_ERROR,
+                field="zone_ids",
+            )
+        change = zones_service.replace_member_zones(
+            db, member_id=target.id, zone_ids=zone_ids, actor_member_id=actor.member_id, now=now
+        )
+        if change.changed:
+            _add_history(
+                db, target, actor, MemberAction.ASSIGN_ZONES, now, [change.history_field()]
+            )
+        db.commit()
+        return change
+
+    change = _run_write(db, "담당 구역 배정", write)
+    if change.changed:
+        logger.info(
+            "관리자 담당 구역 배정: actor=%s member_id=%s added=%s removed=%s",
+            actor.member_id,
+            member_id,
+            ",".join(change.added),
+            ",".join(change.removed),
+        )
+    return zones_service.member_zones(db, member_id)

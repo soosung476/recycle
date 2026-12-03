@@ -60,6 +60,9 @@ class ErrorCode(StrEnum):
     # 관리자 회원 관리(스토리 ④)
     LAST_SUPER_ADMIN = "LAST_SUPER_ADMIN"
     ROLE_NOT_ASSIGNABLE = "ROLE_NOT_ASSIGNABLE"
+    # 원본 데이터·담당 구역(스토리 ⑤)
+    INVALID_NUMBER_RANGE = "INVALID_NUMBER_RANGE"
+    ZONE_ASSIGNMENT_NOT_ALLOWED = "ZONE_ASSIGNMENT_NOT_ALLOWED"
 
 
 @dataclass(frozen=True)
@@ -119,6 +122,12 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
     ),
     # 최고관리자 역할은 누구에게도 부여하지 않는다(K7)
     ErrorCode.ROLE_NOT_ASSIGNABLE: ErrorSpec(400, "최고관리자 역할은 부여할 수 없습니다."),
+    # 수치 조건의 최솟값이 최댓값보다 큼(최소·최대는 둘 다 포함하는 범위, 같으면 허용)
+    ErrorCode.INVALID_NUMBER_RANGE: ErrorSpec(400, "최솟값은 최댓값보다 클 수 없습니다."),
+    # 담당 구역(K6)은 사용자 역할에만 둔다(관리자 역할은 늘 전체 구역)
+    ErrorCode.ZONE_ASSIGNMENT_NOT_ALLOWED: ErrorSpec(
+        400, "담당 구역은 사용자 역할 회원에게만 배정할 수 있습니다."
+    ),
 }
 
 

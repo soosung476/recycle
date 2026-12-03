@@ -2,6 +2,12 @@
 
     uv run python -m app.cli seed               # 초기 데이터 시드(역할·메뉴·기본 권한·기본 위임)
     uv run python -m app.cli create-superadmin  # 최초 최고관리자 1명 생성(K7)
+    uv run python -m app.cli load-raw --kind master <csv>  # 원본 CSV 적재(S6)
+
+`load-raw`의 `--kind`는 master|measurements|collections이고 갱신 파일은 같은 종류로 적재한다.
+master를 먼저 적재해야 이력 파일을 적재할 수 있다. 끝나면 건수 요약(적재·중복·충돌·오류)과 문제 행
+앞부분을 출력하고 0으로 끝난다. 헤더가 명세와 다르거나 읽을 수 없는 파일은 아무것도 적재하지 않고
+종료 코드 1로 끝난다.
 
 `create-superadmin` 입력은 환경 변수에서 읽고, 없는 값은 콘솔에서 묻는다(비밀번호는 `getpass`로
 두 번 입력해 확인). 콘솔이 아닌 곳(파이프·CI)에서 값이 빠지면 묻지 않고 종료 코드 2로 끝낸다.
@@ -32,6 +38,8 @@ import sys
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
 from typing import TextIO
 
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
@@ -39,12 +47,14 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_sessionmaker, is_lock_conflict, retry_on_conflict
 from app.core.errors import ConflictError
-from app.core.kst import now_kst
+from app.core.kst import format_kst_datetime, now_kst
 from app.members import repository as members_repository
 from app.members import validation
 from app.members.constants import MemberAction, RegistrationSource, RoleCode
 from app.members.service import NewMember, create_member, seed_roles
 from app.permissions import service as permissions_service
+from app.raw_data.constants import RawKind
+from app.raw_data.loader import LoadSummary, RawLoadError, load_raw_file
 
 
 @dataclass(frozen=True)
@@ -213,6 +223,49 @@ def create_superadmin(db: Session, console: Console) -> int:
     return 0
 
 
+# 적재 결과에 함께 보여 줄 문제 행 수(전체는 `raw_load_issues` 테이블)
+ISSUE_PREVIEW = 10
+
+
+def _print_load_summary(summary: LoadSummary, console: Console) -> None:
+    label = f"{summary.file_name}({summary.kind.value})"
+    if summary.skipped:
+        print(
+            f"{label}: 같은 내용의 파일을 이미 적재했습니다"
+            f"({format_kst_datetime(summary.loaded_at)} 적재). 아무것도 바꾸지 않았습니다.",
+            file=console.out,
+        )
+        return
+    print(
+        f"{label} 적재 완료: 전체 {summary.total_rows:,}행, 적재 {summary.inserted:,}, "
+        f"중복 {summary.duplicates:,}, 충돌 {summary.conflicts:,}, 오류 {summary.errors:,}",
+        file=console.out,
+    )
+    if summary.issues:
+        shown = summary.issues[:ISSUE_PREVIEW]
+        print(
+            f"문제 행 {len(summary.issues):,}건(처음 {len(shown)}건, 전체는 raw_load_issues):",
+            file=console.out,
+        )
+        for issue in shown:
+            column = f" {issue.column_name}" if issue.column_name else ""
+            print(
+                f"  {issue.source_row}행 {issue.issue_type.value}{column}: {issue.reason}",
+                file=console.out,
+            )
+
+
+def load_raw(
+    db: Session, kind: RawKind, path: Path, console: Console, now: datetime | None = None
+) -> int:
+    try:
+        summary = load_raw_file(db, kind, path, now or now_kst())
+    except RawLoadError as exc:
+        raise CliError(f"{path.name}: {exc} 아무것도 적재하지 않았습니다.") from None
+    _print_load_summary(summary, console)
+    return 0
+
+
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 
@@ -228,6 +281,16 @@ def main(
         "seed", help="초기 데이터 시드(역할·메뉴·기본 권한·기본 위임, 여러 번 실행해도 같음)"
     )
     commands.add_parser("create-superadmin", help="최초 최고관리자 1명 생성(이미 있으면 그대로 둠)")
+    load = commands.add_parser(
+        "load-raw", help="원본 CSV 적재(master를 먼저, 같은 내용의 파일은 건너뜀)"
+    )
+    load.add_argument(
+        "--kind",
+        required=True,
+        choices=[kind.value for kind in RawKind],
+        help="파일 종류(갱신 파일은 같은 종류로)",
+    )
+    load.add_argument("csv", type=Path, help="CSV 파일 경로(UTF-8, 첫 행 헤더)")
     args = parser.parse_args(argv)
 
     console = console or Console()
@@ -238,6 +301,8 @@ def main(
                 for message in run_seed(db):
                     print(message, file=console.out)
                 return 0
+            if args.command == "load-raw":
+                return load_raw(db, RawKind(args.kind), args.csv, console)
             return create_superadmin(db, console)
     except CliError as exc:
         print(f"오류: {exc}", file=console.err)
