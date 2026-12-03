@@ -1,4 +1,4 @@
-"""회원 가입(AC-3·AC-4)."""
+"""회원 가입(AC-3·AC-4). ②-보정: 아이디 규칙(AC-3), 성공 201 본문 없음(AC-5)."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +11,7 @@ from app.members.models import Member, MemberHistory
 from tests.auth_support import PASSWORD, login_response, reload_member, send, signup_body
 
 SIGNUP = "/api/v1/auth/signup"
+LOGIN_ID_MESSAGE = "아이디는 영문·숫자·밑줄(_)·하이픈(-)으로 4~20자를 입력해 주세요."
 
 
 def _signup(client: TestClient, **overrides: object):
@@ -36,21 +37,12 @@ def test_signup_creates_active_user_with_normalized_encrypted_values(
     )
 
     assert response.status_code == 201, response.text
-    body = response.json()
-    assert body == {
-        "id": body["id"],
-        "login_id": "alice01",
-        "display_name": "앨리스",
-        "role": {"code": "USER", "name": "사용자"},
-        "must_change_password": False,
-    }
-    # 응답에 비밀값이 없고 토큰 쿠키도 주지 않는다.
-    assert PASSWORD not in response.text
-    assert "argon2" not in response.text and "token" not in response.text
+    # 본문이 없고(비밀값도 없음) 토큰 쿠키도 주지 않는다.
+    assert response.content == b""
     assert "set-cookie" not in response.headers
 
     member = reload_member(db_session, "alice01")
-    assert str(member.id) == body["id"]
+    assert member.login_id == "alice01"
     assert member.role.code == "USER"
     assert member.registration_source == "SELF"
     assert member.is_active is True
@@ -126,8 +118,8 @@ def test_password_whitespace_is_preserved(
 
 INVALID_INPUTS = [
     ("login_id", {"login_id": "abc"}),  # 3자
-    ("login_id", {"login_id": "a" * 31}),
-    ("login_id", {"login_id": "_alice"}),  # 첫 글자가 영문·숫자가 아님
+    ("login_id", {"login_id": "a" * 21}),
+    ("login_id", {"login_id": "ali.ce"}),  # `.` 불가
     ("login_id", {"login_id": "ali ce"}),
     ("login_id", {"login_id": "앨리스01"}),
     ("login_id", {"login_id": "Kelvin"}),  # 켈빈 기호(소문자로 바꾸면 'k')
@@ -169,6 +161,53 @@ def test_invalid_input_is_400_with_field_and_no_password(
         if secret:
             assert secret not in response.text
     assert _member_count(db_session) == 0
+
+
+# ---- ②-보정 AC-3: 아이디 규칙 `^[a-z0-9_-]{4,20}$`(앞뒤 공백 제거·소문자화 뒤) ----
+
+
+@pytest.mark.parametrize(
+    "login_id", ["abcd", "a" * 20, "_ab-1", "-abc", "0123"], ids=["4", "20", "_ab-1", "-abc", "num"]
+)
+def test_login_id_rule_accepts_letters_digits_underscore_hyphen_4_to_20(
+    client: TestClient, db_session: Session, roles: None, login_id: str
+) -> None:
+    response = _signup(client, login_id=login_id)
+
+    assert response.status_code == 201, response.text
+    assert reload_member(db_session, login_id).login_id == login_id
+    assert login_response(client, login_id).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "login_id",
+    ["abc", "a" * 21, "ab.cd", "ab cd", "한글아이디", "\u212aelvin", "abc\u200b", ""],
+    ids=["3", "21", "dot", "space", "hangul", "kelvin-sign", "zero-width", "empty"],
+)
+def test_login_id_rule_rejects_with_field_and_message(
+    client: TestClient, db_session: Session, roles: None, login_id: str
+) -> None:
+    response = _signup(client, login_id=login_id)
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "code": "VALIDATION_ERROR",
+        "message": LOGIN_ID_MESSAGE,
+        "field": "login_id",
+    }
+    assert _member_count(db_session) == 0
+
+
+def test_login_id_is_trimmed_and_lowercased_and_login_ignores_case(
+    client: TestClient, db_session: Session, roles: None
+) -> None:
+    response = _signup(client, login_id="  AbCd_1 ")
+
+    assert response.status_code == 201
+    assert reload_member(db_session, "abcd_1").login_id == "abcd_1"
+    login = login_response(client, "ABCD_1")
+    assert login.status_code == 200
+    assert login.json()["user"]["login_id"] == "abcd_1"
 
 
 @pytest.mark.parametrize(

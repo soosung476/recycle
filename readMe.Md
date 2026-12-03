@@ -131,20 +131,25 @@ uv run ruff format --check .
 
 | API | 설명 |
 |---|---|
-| `POST /api/v1/auth/signup` | 회원 가입. `USER` 역할·직접 가입(`SELF`)·활성 상태로 만들고 201과 회원 요약을 줍니다. 아이디는 앞뒤 공백 제거 후 소문자로 저장(영문 소문자·숫자·`.`·`_`·`-` 4~30자, 첫 글자 영문·숫자), 표시 이름 1~50자, 이메일 254자 이하, 휴대전화는 선택(공백·하이픈 제거 후 숫자 10~11자리), 비밀번호 12~128자(공백 유지, 조합 규칙 없음)와 확인값. 입력 오류는 400과 `field`, 아이디·이메일 중복(대소문자·앞뒤 공백 무시)은 409 `DUPLICATE_LOGIN_ID`·`DUPLICATE_EMAIL`과 `field`. |
-| `POST /api/v1/auth/login` | 사용자(`USER`) 로그인 |
-| `POST /api/v1/auth/admin-login` | 관리자(최고관리자·중간관리자·일반 관리자) 로그인. 다른 화면의 계정이면 비밀번호가 맞아도 토큰 없이 403 `LOGIN_PORTAL_MISMATCH`(실패 횟수에 넣지 않음) |
-| `POST /api/v1/auth/refresh` | 토큰 갱신(회전). 성공 204와 새 두 쿠키 |
-| `POST /api/v1/auth/logout` | 현재 로그인(토큰 묶음) 폐기와 두 쿠키 삭제. 액세스 토큰이 만료됐거나 쿠키가 없어도 204, 다른 기기의 로그인은 유지. 같은 쿠키로 동시에 여러 번 보내거나 갱신과 겹쳐도 모두 204이며, 겹친 갱신이 만든 새 토큰까지 그 묶음 전체가 폐기됩니다 |
-| `GET /api/v1/auth/me` | 로그인 상태: 회원 ID·아이디·표시 이름·역할 코드·이름·임시 비밀번호 변경 필요 여부 |
-| `POST /api/v1/auth/password/change-temporary` | 임시 비밀번호로 로그인한 회원의 새 비밀번호 저장. 성공하면 현재 로그인을 끝내고 쿠키를 지우므로 다시 로그인합니다. |
-| `GET`·`PATCH /api/v1/me/profile` | 내 정보 조회(이메일·휴대전화 전체 값)와 수정(표시 이름·이메일·휴대전화만, 휴대전화 `null`·빈 값은 삭제, 다른 필드는 400). 본인만 대상 |
-| `POST /api/v1/me/password` | 비밀번호 변경(현재·새·확인). 다른 기기의 로그인은 유지 |
+| `POST /api/v1/auth/signup` | 회원 가입. `USER` 역할·직접 가입·활성 상태로 만들고 **201(본문 없음, 토큰 쿠키 없음)** 을 줍니다. 아이디는 앞뒤 공백 제거·소문자화한 뒤 `^[a-z0-9_-]{4,20}$`(영문·숫자·`_`·`-` 4~20자, `.` 불가, 첫 글자 제한 없음)이어야 하고 소문자로 저장합니다(틀리면 400 `field: login_id`, "아이디는 영문·숫자·밑줄(_)·하이픈(-)으로 4~20자를 입력해 주세요."). 표시 이름 1~50자, 이메일 254자 이하, 휴대전화는 선택(공백·하이픈 제거 후 숫자 10~11자리), 비밀번호 12~128자(공백 유지, 조합 규칙 없음)와 확인값. 입력 오류는 400과 `field`, 아이디·이메일 중복(대소문자·앞뒤 공백 무시)은 409 `DUPLICATE_LOGIN_ID`·`DUPLICATE_EMAIL`과 `field`. |
+| `POST /api/v1/auth/login` | 사용자(`USER`) 로그인. 본문 `{login_id, password}`, 성공 200 `AuthSession` |
+| `POST /api/v1/admin/auth/login` | 관리자(최고관리자·중간관리자·일반 관리자) 로그인. 본문·응답은 사용자 로그인과 같음 |
+| `POST /api/v1/auth/refresh` | 토큰 갱신(회전, 사용자·관리자 공통). 성공 200 `{"access_expires_at": "YYYY-MM-DD HH:mm:ss"}`(새 액세스 토큰 만료)와 새 두 쿠키 |
+| `POST /api/v1/auth/logout` | 현재 로그인(토큰 묶음) 폐기와 두 쿠키 삭제(사용자·관리자 공통). 204(본문 없음). 액세스 토큰이 만료됐거나 쿠키가 없어도 204, 다른 기기의 로그인은 유지. 같은 쿠키로 동시에 여러 번 보내거나 갱신과 겹쳐도 모두 204이며, 겹친 갱신이 만든 새 토큰까지 그 묶음 전체가 폐기됩니다 |
+| `GET /api/v1/auth/me` | 로그인 상태: 200 `AuthSession`. `access_expires_at`은 요청에 실린 액세스 토큰의 만료 시각 |
+| `GET`·`PATCH /api/v1/me` | 내 정보 조회와 수정: 200 `MyProfile`. 수정 본문은 `{display_name, email, phone}`(보내지 않은 항목은 그대로, `phone`이 `null`·빈 값이면 삭제, 그 밖의 필드는 400, 다른 회원의 이메일은 409 `DUPLICATE_EMAIL`·`field: email`). 본인만 대상 |
+| `PUT /api/v1/me/password` | 비밀번호 변경 `{current_password, new_password, new_password_confirm}` → 204. 현재 비밀번호가 틀리면 400 `CURRENT_PASSWORD_MISMATCH`·`field: current_password`, 길이·확인 오류는 400 `VALIDATION_ERROR`·`field: new_password`/`new_password_confirm`. 다른 기기의 로그인은 유지 |
+| `PUT /api/v1/me/password/temporary` | 임시 비밀번호 변경 `{new_password, new_password_confirm}` → 204. 변경 필요 표시가 있는 회원만(아니면 403 `PASSWORD_CHANGE_NOT_REQUIRED`). 성공하면 표시를 지우고 현재 로그인을 끝내고 두 쿠키를 지우므로 다시 로그인합니다(이어서 로그아웃을 불러도 204). |
 
-- 쿠키: 로그인하면 `access_token`(JWT HS256, `HttpOnly; SameSite=Lax; Path=/api; Max-Age=28800`)과 `refresh_token`(무작위 값, `HttpOnly; SameSite=Lax; Path=/api/v1/auth; Max-Age=86400`)을 줍니다. Domain은 생략하고 `Secure`는 끕니다. 토큰은 JSON 본문에 넣지 않습니다. 응답 본문은 회원 요약(아이디·표시 이름·역할·임시 비밀번호 변경 필요 여부)입니다.
+- 응답 형태(이름은 `openapi.json`의 스키마 이름과 같습니다. 토큰 값은 어떤 본문에도 없습니다):
+  - `AuthSession`: `{"user": {"id", "login_id", "display_name", "role", "must_change_password"}, "access_expires_at"}`. `access_expires_at`은 액세스 토큰 JWT `exp`와 같은 초의 KST `YYYY-MM-DD HH:mm:ss`입니다.
+  - `MyProfile`: `{"login_id", "display_name", "email", "phone", "role", "status", "created_at", "registered_via"}`. `phone`은 없으면 `null`, `status`는 `active`·`inactive`, `registered_via`는 `self`(직접 가입)·`admin`(관리자 등록), `created_at`은 KST 문자열입니다.
+  - `role`은 소문자 `super_admin`·`mid_admin`·`admin`·`user`입니다(DB 역할 코드 `SUPER_ADMIN`·`MIDDLE_ADMIN`·`ADMIN`·`USER`에 차례로 대응).
+- 로그인 영역 분리(양방향 차단): 관리자 3역할 계정이 사용자 로그인을, `USER` 계정이 관리자 로그인을 쓰면 비밀번호가 맞아도 일반 실패와 같은 401 `INVALID_CREDENTIALS`이고 토큰 쿠키를 주지 않으며 연속 실패 수에 넣지 않습니다. 로그인 이력에는 `PORTAL_MISMATCH` 결과로 남습니다.
+- 쿠키: 로그인하면 `access_token`(JWT HS256, `HttpOnly; SameSite=Lax; Path=/api; Max-Age=28800`)과 `refresh_token`(무작위 값, `HttpOnly; SameSite=Lax; Path=/api/v1/auth; Max-Age=86400`)을 줍니다. 관리자 로그인도 같은 쿠키를 주므로 갱신·로그아웃은 두 영역 모두 `/api/v1/auth/refresh`·`/api/v1/auth/logout`을 씁니다. Domain은 생략하고 `Secure`는 끕니다. 토큰은 JSON 본문에 넣지 않습니다.
 - 수명: 로그인 한 번이 토큰 묶음 하나이며 묶음은 로그인부터 24시간 뒤 만료됩니다(유휴 만료 없음). 액세스 토큰은 8시간(묶음 만료를 넘지 않음), 갱신 때 쿠키 Max-Age는 min(8시간, 묶음 남은 시간)입니다. 리프레시 토큰은 쓸 때마다 새 값으로 바뀌고(같은 묶음 만료를 이어받음), 이미 쓴 토큰이 다시 오면 탈취로 보고 그 묶음 전체를 폐기합니다. 갱신 실패(없음·만료·폐기·재사용)는 401과 쿠키 삭제입니다. 같은 리프레시 토큰으로 갱신을 동시에 여러 번 보내면 하나만 성공하고 나머지는 재사용으로 판정되어 그 묶음이 폐기되므로, 프런트엔드는 갱신 요청을 한 번에 하나만 보냅니다.
-- 매 요청 검사: 보호 API는 액세스 토큰의 서명·만료를 보고, 매번 DB에서 회원(존재·미삭제·활성)과 토큰 묶음(미폐기·미만료)을 읽습니다(캐시 없음). 실패하면 401 `UNAUTHORIZED`. 임시 비밀번호 변경이 필요한 회원은 로그인 상태 조회·갱신·로그아웃·임시 비밀번호 변경 외의 보호 API에서 403 `PASSWORD_CHANGE_REQUIRED`를 받습니다.
-- 로그인 실패: 없는 아이디·틀린 비밀번호·잠긴 계정·비활성·삭제 계정 모두 같은 401 `LOGIN_FAILED` 문구입니다. 같은 아이디로 5회 연속 실패하면 15분 잠기고(잠금 중에는 맞는 비밀번호도 401), 잠금이 풀리면 실패 수를 0부터 다시 셉니다. 가입 규칙(영문 소문자·숫자·`.`·`_`·`-`)에 맞지 않는 아이디는 DB 콜레이션이 같게 보는 값(악센트·전각 문자 등)이어도 없는 아이디로 처리합니다. 아이디·비밀번호를 확인한 모든 시도는 로그인 이력(입력 아이디·회원·시각·IP·결과)에 남습니다. 단, 요청 형식 오류(항목 누락·빈 값·아이디 100자 초과·비밀번호 128자 초과)로 400 `VALIDATION_ERROR`를 받은 요청은 계정을 확인하기 전에 거부되므로 로그인 시도로 보지 않아 이력과 실패 수에 넣지 않습니다(128자를 넘는 비밀번호는 가입 규칙상 맞을 수 없습니다). `Origin` 거부(403 `ORIGIN_NOT_ALLOWED`)도 같습니다.
+- 매 요청 검사: 보호 API는 액세스 토큰의 서명·만료를 보고, 매번 DB에서 회원(존재·미삭제·활성)과 토큰 묶음(미폐기·미만료)을 읽습니다(캐시 없음). 실패하면 401 `UNAUTHORIZED`. 임시 비밀번호 변경이 필요한 회원은 `GET /api/v1/auth/me`·`POST /api/v1/auth/refresh`·`POST /api/v1/auth/logout`·`PUT /api/v1/me/password/temporary` 외의 보호 API에서 403 `PASSWORD_CHANGE_REQUIRED`를 받습니다(허용 목록은 `backend/app/auth/constants.py`의 `PASSWORD_CHANGE_ALLOWED_APIS` 한곳에 있습니다).
+- 로그인 실패: 없는 아이디·틀린 비밀번호·잠긴 계정·비활성·삭제 계정, 다른 로그인 영역의 계정 모두 같은 401 `{"code": "INVALID_CREDENTIALS", "message": "아이디 또는 비밀번호가 올바르지 않습니다."}`입니다. 같은 아이디로 5회 연속 실패하면 15분 잠기고(잠금 중에는 맞는 비밀번호도 401), 잠금이 풀리면 실패 수를 0부터 다시 셉니다. 로그인 아이디도 가입과 같은 규칙으로 정규화(앞뒤 공백 제거·소문자화)하므로 대소문자를 가리지 않습니다. 가입 규칙(영문·숫자·`_`·`-` 4~20자)에 맞지 않는 아이디는 DB 콜레이션이 같게 보는 값(악센트·전각 문자 등)이어도 없는 아이디로 처리합니다. 아이디·비밀번호를 확인한 모든 시도는 로그인 이력(입력 아이디·회원·시각·IP·결과)에 남습니다. 단, 요청 형식 오류(항목 누락·빈 값·아이디 100자 초과·비밀번호 128자 초과)로 400 `VALIDATION_ERROR`를 받은 요청은 계정을 확인하기 전에 거부되므로 로그인 시도로 보지 않아 이력과 실패 수에 넣지 않습니다(128자를 넘는 비밀번호는 가입 규칙상 맞을 수 없습니다). `Origin` 거부(403 `ORIGIN_NOT_ALLOWED`)도 같습니다.
 - 개인정보: 비밀번호는 Argon2id 해시만, 이메일·휴대전화는 `PII_ENCRYPTION_KEY`(Fernet)로 암호화해 저장하고, 이메일 중복은 소문자로 정규화한 이메일의 HMAC-SHA256(`EMAIL_HMAC_KEY`) 고유 제약으로 막습니다. 응답·로그에는 비밀번호·해시·토큰을 넣지 않습니다.
 - 주기 작업 `token_cleanup`(1시간마다): 만료되거나 폐기된 지 7일이 지난 리프레시 토큰·묶음을 지웁니다.
 
@@ -163,15 +168,15 @@ backend/
 ├── gunicorn.conf.py       # gunicorn 마스터 로그를 앱 로그 파일로 보냄
 ├── app/
 │   ├── factory.py         # 앱 조립(로깅·CORS·추적 ID·오류 처리기·라우터·스케줄러)
-│   ├── api.py             # /api/v1 라우터 모음
+│   ├── api.py             # /api/v1 라우터 모음(관리자 API는 /api/v1/admin 아래)
 │   ├── models.py          # Alembic이 보는 모델 모음
 │   ├── jobs.py            # 주기 작업 등록 지점
 │   ├── cli.py             # 콘솔 명령: seed(역할 시드), create-superadmin(최초 최고관리자)
 │   ├── core/              # 설정·DB·ORM 믹스인·오류·KST·목록·로그·스케줄러·시계·암호화 공통 모듈
 │   ├── health/            # 기능 폴더 예: router·service·repository·schemas
-│   ├── auth/              # 가입·로그인·토큰 쿠키·로그아웃·인증 의존성·임시 비밀번호 변경
-│   ├── members/           # 역할·회원·회원 이력 모델, 입력 규칙, 회원 생성
-│   └── me/                # 내 정보 조회·수정, 비밀번호 변경
+│   ├── auth/              # 가입·사용자/관리자 로그인·토큰 쿠키·로그아웃·인증 의존성
+│   ├── members/           # 역할·회원·회원 이력 모델, 입력 규칙, 회원 생성, API 표현 값
+│   └── me/                # 내 정보 조회·수정, 비밀번호 변경, 임시 비밀번호 변경
 ├── alembic/               # 마이그레이션
 ├── scripts/               # init_env.py(.env 생성), setup_local_db.py(DB·계정 준비)
 └── tests/                 # pytest + TestClient (conftest.py에 client·db_session 픽스처)
@@ -206,9 +211,9 @@ uv run python -m app.cli create-superadmin
 ```
 
 - 콘솔 대신 환경 변수로 넘길 수도 있습니다: `SUPERADMIN_LOGIN_ID`, `SUPERADMIN_DISPLAY_NAME`, `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD`. 없는 값만 콘솔에서 묻고, 콘솔이 아닌 곳(파이프·CI)에서 값이 빠지면 종료 코드 2로 끝납니다. 비밀번호를 환경 변수로 넘겼다면 실행 뒤 셸 기록·환경에서 지우세요(`.env`에는 넣지 않습니다).
-- 가입과 같은 규칙으로 검증합니다(아이디 형식, 이메일, 비밀번호 12~128자). 기본 비밀번호는 없고, 평문 비밀번호는 저장·출력하지 않습니다(Argon2id 해시만 저장).
+- 가입과 같은 규칙으로 검증합니다(아이디 영문·숫자·`_`·`-` 4~20자, 이메일, 비밀번호 12~128자). 기본 비밀번호는 없고, 평문 비밀번호는 저장·출력하지 않습니다(Argon2id 해시만 저장).
 - 최고관리자는 1명으로 고정입니다(K7). 이미 있으면 새로 만들거나 비밀번호를 덮어쓰지 않고 안내만 출력한 뒤 0으로 끝납니다. 다른 아이디로 다시 실행해도 두 번째 최고관리자는 생기지 않습니다.
-- 최고관리자는 관리자 로그인(`POST /api/v1/auth/admin-login`)을 씁니다. 사용자 로그인(`/api/v1/auth/login`)으로 들어오면 403 `LOGIN_PORTAL_MISMATCH`입니다.
+- 최고관리자는 관리자 로그인(`POST /api/v1/admin/auth/login`)을 씁니다. 사용자 로그인(`/api/v1/auth/login`)으로 들어오면 비밀번호가 맞아도 401 `INVALID_CREDENTIALS`입니다.
 
 ### 샘플 CSV 적재
 

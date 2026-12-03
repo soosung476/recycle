@@ -1,14 +1,17 @@
 """인증 테스트 공통 도구: 가짜 시계, 회원 생성, 로그인, 쿠키 해석·전송."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
+import jwt
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.members import service as members_service
 from app.members.constants import MemberAction, RegistrationSource, RoleCode
 from app.members.models import Member
@@ -91,10 +94,19 @@ def tokens_from(response: httpx.Response) -> Tokens:
     return Tokens(access=cookies["access_token"].value, refresh=cookies["refresh_token"].value)
 
 
+USER_LOGIN = "/api/v1/auth/login"
+ADMIN_LOGIN = "/api/v1/admin/auth/login"
+INVALID_CREDENTIALS = {
+    "code": "INVALID_CREDENTIALS",
+    "message": "아이디 또는 비밀번호가 올바르지 않습니다.",
+}
+KST_DATETIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}")
+
+
 def login_response(
     client: TestClient, login_id: str, password: str = PASSWORD, *, admin: bool = False
 ) -> httpx.Response:
-    path = "/api/v1/auth/admin-login" if admin else "/api/v1/auth/login"
+    path = ADMIN_LOGIN if admin else USER_LOGIN
     return send(client, "POST", path, json={"login_id": login_id, "password": password})
 
 
@@ -104,6 +116,26 @@ def login(
     response = login_response(client, login_id, password, admin=admin)
     assert response.status_code == 200, response.text
     return tokens_from(response)
+
+
+def access_exp(access_token: str) -> int:
+    """액세스 토큰 JWT의 `exp`(서명 확인, 만료는 보지 않음)."""
+    claims = jwt.decode(
+        access_token,
+        get_settings().jwt_secret_key.get_secret_value(),
+        algorithms=["HS256"],
+        options={"verify_exp": False, "verify_iat": False},
+    )
+    return int(claims["exp"])
+
+
+def kst_text_of_exp(access_token: str) -> str:
+    """JWT `exp`를 KST `YYYY-MM-DD HH:mm:ss`로 바꾼 값(응답 `access_expires_at`과 비교용).
+
+    앱 코드와 독립적으로 Unix 기준 시각 + 9시간으로 계산한다.
+    """
+    kst = datetime(1970, 1, 1) + timedelta(seconds=access_exp(access_token), hours=9)
+    return kst.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def make_member(

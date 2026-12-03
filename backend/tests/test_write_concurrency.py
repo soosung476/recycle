@@ -55,7 +55,7 @@ from tests.concurrency_support import (
 LOGOUT = "/api/v1/auth/logout"
 REFRESH = "/api/v1/auth/refresh"
 ME = "/api/v1/auth/me"
-PROFILE = "/api/v1/me/profile"
+PROFILE = "/api/v1/me"
 RACE_LOGIN_ID = "writerace01"
 CONFLICT_BODY = {
     "code": "CONCURRENT_UPDATE",
@@ -207,7 +207,7 @@ def test_logout_overlapping_refresh_revokes_family_including_rotated_token(
     assert source.resumed_after_wait  # 로그아웃이 실제로 묶음 행 잠금을 기다렸다
     _assert_logged_out(response)
     rotated = refreshed.get("response")
-    assert isinstance(rotated, httpx.Response) and rotated.status_code == 204, refreshed
+    assert isinstance(rotated, httpx.Response) and rotated.status_code == 200, refreshed
     renewed = tokens_from(rotated)
     assert renewed.refresh == NEXT_TOKEN
 

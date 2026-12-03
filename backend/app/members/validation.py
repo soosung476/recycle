@@ -1,22 +1,26 @@
 """회원 입력 정규화·검증 규칙(명세 7.1 '회원 가입 입력 항목').
 
-가입, 내 정보 수정, 최고관리자 생성 명령이 같은 함수를 쓴다. 규칙에 맞지 않으면 화면에 보일 안내를
-담은 `ValueError`를 던진다(입력값은 메시지에 넣지 않는다). Pydantic 검증기 안에서 던지면 오류 응답의
-`field`가 그 입력란 이름이 된다.
+가입, 로그인(아이디 정규화), 내 정보 수정, 최고관리자 생성 명령이 같은 함수를 쓴다. 규칙에 맞지
+않으면 화면에 보일 안내를 담은 `ValueError`를 던진다(입력값은 메시지에 넣지 않는다). Pydantic
+검증기 안에서 던지면 오류 응답의 `field`가 그 입력란 이름이 된다.
 """
 
 import re
 import unicodedata
 
 LOGIN_ID_MIN = 4
-LOGIN_ID_MAX = 30
+LOGIN_ID_MAX = 20
 DISPLAY_NAME_MAX = 50
 EMAIL_MAX = 254
 PASSWORD_MIN = 12
 PASSWORD_MAX = 128
 
-# 영문 소문자·숫자·`.`·`_`·`-` 4~30자, 첫 글자는 영문·숫자(A18). ASCII만 허용한다.
-_LOGIN_ID = re.compile(rf"[a-z0-9][a-z0-9._-]{{{LOGIN_ID_MIN - 1},{LOGIN_ID_MAX - 1}}}")
+# 앞뒤 공백 제거·소문자화한 값이 영문 소문자·숫자·`_`·`-` 4~20자(A18, 2026-12-03 결정). `.`은
+# 쓸 수 없고 첫 글자 제한은 없다. ASCII만 허용한다.
+_LOGIN_ID = re.compile(rf"[a-z0-9_-]{{{LOGIN_ID_MIN},{LOGIN_ID_MAX}}}")
+LOGIN_ID_MESSAGE = (
+    f"아이디는 영문·숫자·밑줄(_)·하이픈(-)으로 {LOGIN_ID_MIN}~{LOGIN_ID_MAX}자를 입력해 주세요."
+)
 # 로컬 부분@도메인(점으로 나눈 레이블, 마지막 레이블은 영문 2자 이상). ASCII만 허용한다.
 _EMAIL = re.compile(
     r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
@@ -38,10 +42,7 @@ def normalize_login_id(value: str) -> str:
     # 소문자로 바꾸기 전에 ASCII인지 본다(켈빈 기호 'K'처럼 소문자가 되면 영문이 되는 문자를 막음).
     login_id = stripped.lower()
     if not stripped.isascii() or not _LOGIN_ID.fullmatch(login_id):
-        raise ValueError(
-            f"아이디는 영문 소문자·숫자·.·_·- {LOGIN_ID_MIN}~{LOGIN_ID_MAX}자로, "
-            "첫 글자는 영문 또는 숫자로 입력하세요."
-        )
+        raise ValueError(LOGIN_ID_MESSAGE)
     return login_id
 
 

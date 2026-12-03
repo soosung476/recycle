@@ -91,7 +91,7 @@ def test_state_change_with_cookie_from_other_origin_is_rejected(
     patch = send(
         client,
         "PATCH",
-        "/api/v1/me/profile",
+        "/api/v1/me",
         cookies=tokens.cookies(),
         json={"display_name": "해킹"},
         headers={"Origin": EVIL},
@@ -99,7 +99,7 @@ def test_state_change_with_cookie_from_other_origin_is_rejected(
     logout = send(
         client, "POST", "/api/v1/auth/logout", cookies=tokens.cookies(), headers={"Origin": EVIL}
     )
-    delete = send(client, "DELETE", "/api/v1/me/profile", headers={"Origin": EVIL})
+    delete = send(client, "DELETE", "/api/v1/me", headers={"Origin": EVIL})
 
     for response in (patch, logout, delete):
         assert response.status_code == 403
@@ -122,11 +122,11 @@ def test_safe_method_from_other_origin_is_not_blocked_by_origin_check(
     "path",
     [
         "/api/v1/auth/login",
-        "/api/v1/auth/admin-login",
+        "/api/v1/admin/auth/login",
         "/api/v1/auth/logout",
         "/api/v1/auth/refresh",
         "/api/v1/auth/signup",
-        "/api/v1/auth/password/change-temporary",
+        "/api/v1/me/password/temporary",
         "/api/v1/me/password",
     ],
 )

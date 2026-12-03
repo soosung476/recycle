@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import BadRequestError, ErrorCode
 from app.core.security import decrypt_pii, email_hmac, encrypt_pii, hash_password, verify_password
-from app.me.schemas import ProfileUpdateRequest
+from app.me.schemas import UpdateMyProfileRequest
 from app.members import repository as members_repository
 from app.members.constants import MemberAction
 from app.members.models import Member
@@ -15,7 +15,7 @@ from app.members.service import duplicate_email_error, flush_or_conflict
 logger = logging.getLogger(__name__)
 
 
-def update_profile(db: Session, member: Member, body: ProfileUpdateRequest) -> Member:
+def update_profile(db: Session, member: Member, body: UpdateMyProfileRequest) -> Member:
     """보낸 항목만 바꾼다. 실제로 바뀐 항목 이름을 회원 이력에 남긴다(값은 남기지 않음).
 
     모든 검사를 마친 뒤에 값을 바꾸므로, 실패하면 기존 정보가 그대로다.

@@ -49,6 +49,37 @@ def test_preflight_from_frontend_origin_is_allowed_with_credentials(client: Test
     assert "*" not in response.headers["access-control-allow-headers"]
 
 
+@pytest.mark.parametrize(
+    ("path", "method"),
+    [
+        ("/api/v1/me/password", "PUT"),
+        ("/api/v1/me/password/temporary", "PUT"),
+        ("/api/v1/me", "PATCH"),
+    ],
+)
+def test_preflight_for_put_and_patch_from_frontend_is_allowed(
+    client: TestClient, path: str, method: str
+) -> None:
+    """프런트엔드가 쓰는 PUT·PATCH(②-보정 AC-10)의 사전 요청이 허용된다."""
+    response = client.options(
+        path,
+        headers={
+            "Origin": ALLOWED,
+            "Access-Control-Request-Method": method,
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == ALLOWED
+    assert response.headers["access-control-allow-credentials"] == "true"
+    allowed_methods = {
+        m.strip() for m in response.headers["access-control-allow-methods"].split(",")
+    }
+    assert method in allowed_methods
+    assert "content-type" in response.headers["access-control-allow-headers"].lower()
+
+
 def test_preflight_from_other_origin_gets_no_allow_origin(client: TestClient) -> None:
     response = _preflight(client, EVIL)
 

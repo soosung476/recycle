@@ -1,32 +1,57 @@
-"""회원 응답 스키마(비밀값 없음: 비밀번호·해시·토큰은 어떤 응답에도 넣지 않는다)."""
+"""회원 정보의 API 표현 값(비밀값 없음: 비밀번호·해시·토큰은 어떤 응답에도 넣지 않는다).
 
-import uuid
+DB에는 대문자 코드(`RoleCode`·`RegistrationSource`)와 불리언(`is_active`)을 저장하고, API 응답에는
+프런트엔드 계약(`frontend/src/api/types.ts`)의 소문자 값을 준다.
+"""
 
-from pydantic import BaseModel, Field
+from enum import StrEnum
 
+from app.members.constants import RegistrationSource, RoleCode
 from app.members.models import Member
 
 
-class RoleSummary(BaseModel):
-    code: str = Field(examples=["USER"], description="역할 코드")
-    name: str = Field(examples=["사용자"], description="역할 이름")
+class ApiRole(StrEnum):
+    """역할(API 값). DB 코드 SUPER_ADMIN·MIDDLE_ADMIN·ADMIN·USER에 차례로 대응한다."""
+
+    SUPER_ADMIN = "super_admin"
+    MID_ADMIN = "mid_admin"
+    ADMIN = "admin"
+    USER = "user"
 
 
-class MemberSummary(BaseModel):
-    """로그인 상태·가입·로그인 응답의 회원 요약."""
+class AccountStatus(StrEnum):
+    """계정 상태(API 값)."""
 
-    id: uuid.UUID
-    login_id: str = Field(examples=["alice01"])
-    display_name: str = Field(examples=["앨리스"])
-    role: RoleSummary
-    must_change_password: bool = Field(description="임시 비밀번호를 바꿔야 하는지")
+    ACTIVE = "active"
+    INACTIVE = "inactive"
 
-    @classmethod
-    def of(cls, member: Member) -> "MemberSummary":
-        return cls(
-            id=member.id,
-            login_id=member.login_id,
-            display_name=member.display_name,
-            role=RoleSummary(code=member.role.code, name=member.role.name),
-            must_change_password=member.must_change_password,
-        )
+
+class RegisteredVia(StrEnum):
+    """등록 경로(API 값): self 직접 가입, admin 관리자 등록(최초 최고관리자 포함)."""
+
+    SELF = "self"
+    ADMIN = "admin"
+
+
+_API_ROLES: dict[RoleCode, ApiRole] = {
+    RoleCode.SUPER_ADMIN: ApiRole.SUPER_ADMIN,
+    RoleCode.MIDDLE_ADMIN: ApiRole.MID_ADMIN,
+    RoleCode.ADMIN: ApiRole.ADMIN,
+    RoleCode.USER: ApiRole.USER,
+}
+_REGISTERED_VIA: dict[RegistrationSource, RegisteredVia] = {
+    RegistrationSource.SELF: RegisteredVia.SELF,
+    RegistrationSource.ADMIN: RegisteredVia.ADMIN,
+}
+
+
+def api_role(code: RoleCode) -> ApiRole:
+    return _API_ROLES[code]
+
+
+def account_status(member: Member) -> AccountStatus:
+    return AccountStatus.ACTIVE if member.is_active else AccountStatus.INACTIVE
+
+
+def registered_via(member: Member) -> RegisteredVia:
+    return _REGISTERED_VIA[RegistrationSource(member.registration_source)]

@@ -1,4 +1,8 @@
-"""액세스 토큰 인증(AC-8), 리프레시 회전(AC-9), 로그아웃(AC-10)."""
+"""액세스 토큰 인증(AC-8), 리프레시 회전(AC-9), 로그아웃(AC-10).
+
+②-보정: 로그인 상태 조회의 AuthSession 응답(AC-4), 갱신 200 `{access_expires_at}`와
+로그아웃 204(AC-5).
+"""
 
 import base64
 import json
@@ -16,9 +20,12 @@ from app.auth.tokens import create_access_token, hash_refresh_token, kst_epoch
 from app.core.config import get_settings
 from app.core.kst import now_kst
 from tests.auth_support import (
+    KST_DATETIME,
     PASSWORD,
     FakeClock,
     Tokens,
+    access_exp,
+    kst_text_of_exp,
     login,
     make_member,
     reload_member,
@@ -84,10 +91,14 @@ def _b64(data: dict[str, object]) -> str:
     return base64.urlsafe_b64encode(json.dumps(data).encode()).rstrip(b"=").decode()
 
 
+def _text(value) -> str:
+    return value.strftime("%Y-%m-%d %H:%M:%S")
+
+
 # ---- AC-8: 로그인 상태 조회와 인증 의존성 ----
 
 
-def test_me_returns_summary_without_secrets(
+def test_me_returns_auth_session_without_secrets(
     client: TestClient, db_session: Session, roles: None, clock: FakeClock
 ) -> None:
     member = make_member(db_session, "alice01", phone="01012345678")
@@ -96,15 +107,46 @@ def test_me_returns_summary_without_secrets(
     response = _me(client, tokens)
 
     assert response.status_code == 200
-    assert response.json() == {
-        "id": str(member.id),
-        "login_id": "alice01",
-        "display_name": "앨리스",
-        "role": {"code": "USER", "name": "사용자"},
-        "must_change_password": False,
+    body = response.json()
+    assert set(body) == {"user", "access_expires_at"}
+    assert body == {
+        "user": {
+            "id": str(member.id),
+            "login_id": "alice01",
+            "display_name": "앨리스",
+            "role": "user",
+            "must_change_password": False,
+        },
+        "access_expires_at": kst_text_of_exp(tokens.access),
     }
-    for secret in ("alice01@example.com", "01012345678", PASSWORD, "argon2", tokens.access):
+    assert KST_DATETIME.fullmatch(body["access_expires_at"])
+    for secret in (
+        "alice01@example.com",
+        "01012345678",
+        PASSWORD,
+        "argon2",
+        tokens.access,
+        tokens.refresh,
+    ):
         assert secret not in response.text
+
+
+def test_me_reports_expiry_of_the_access_token_it_received(
+    client: TestClient, db_session: Session, roles: None, clock: FakeClock
+) -> None:
+    """같은 묶음이라도 요청에 실린 액세스 토큰의 `exp`를 돌려준다(갱신 전·후 토큰이 다름)."""
+    make_member(db_session, "alice01")
+    login_at = clock.now
+    first = login(client, "alice01")
+    clock.advance(hours=2)
+    second = tokens_from(_refresh(client, first.refresh))
+    assert access_exp(second.access) - access_exp(first.access) == 2 * 3600
+
+    old = _me(client, first).json()["access_expires_at"]
+    new = _me(client, second).json()["access_expires_at"]
+
+    assert old == kst_text_of_exp(first.access) == _text(login_at + timedelta(hours=8))
+    assert new == kst_text_of_exp(second.access) == _text(clock.now + timedelta(hours=8))
 
 
 def test_me_without_cookie_is_401(client: TestClient, roles: None, clock: FakeClock) -> None:
@@ -221,9 +263,13 @@ def test_refresh_rotates_tokens_within_same_family(
 
     response = _refresh(client, first.refresh)
 
-    assert response.status_code == 204
+    assert response.status_code == 200
     second = tokens_from(response)
     assert second.access != first.access and second.refresh != first.refresh
+    # 본문은 새 액세스 토큰의 만료 시각 하나뿐이다(토큰 값 없음).
+    assert response.json() == {"access_expires_at": kst_text_of_exp(second.access)}
+    assert response.json()["access_expires_at"] == _text(clock.now + timedelta(hours=8))
+    assert second.access not in response.text and second.refresh not in response.text
     cookies = set_cookies(response)
     assert cookies["access_token"].attrs["path"] == "/api"
     assert cookies["access_token"].attrs["max-age"] == "28800"
@@ -284,8 +330,11 @@ def test_refresh_one_hour_before_family_expiry_caps_access_token(
     clock.advance(hours=23)
     response = _refresh(client, tokens.refresh)
 
-    assert response.status_code == 204
+    assert response.status_code == 200
     renewed = tokens_from(response)
+    # 새 액세스 토큰 만료 = 묶음 만료(로그인 + 24시간)
+    assert response.json() == {"access_expires_at": _text(family_expires_at)}
+    assert response.json()["access_expires_at"] == kst_text_of_exp(renewed.access)
     claims = jwt.decode(
         renewed.access,
         get_settings().jwt_secret_key.get_secret_value(),
@@ -348,13 +397,14 @@ def test_logout_revokes_current_family_and_clears_cookies(
     response = send(client, "POST", LOGOUT, cookies=device_a.cookies())
 
     assert response.status_code == 204
+    assert response.content == b""
     _assert_cookies_cleared(response)
     assert _me(client, device_a).status_code == 401
     assert _refresh(client, device_a.refresh).status_code == 401
     assert _family(db_session, device_a).revoked_at == clock.now
     # 다른 기기의 로그인은 유지된다(A11).
     assert _me(client, device_b).status_code == 200
-    assert _refresh(client, device_b.refresh).status_code == 204
+    assert _refresh(client, device_b.refresh).status_code == 200
 
 
 def test_logout_with_expired_access_token_only(
@@ -432,7 +482,7 @@ def test_browser_like_cookie_jar_flow(
     )
     assert login_response.status_code == 200
     assert client.get(ME).status_code == 200
-    assert client.post(REFRESH).status_code == 204
+    assert client.post(REFRESH).status_code == 200
     assert client.get(ME).status_code == 200
     assert client.post(LOGOUT).status_code == 204
     assert client.get(ME).status_code == 401

@@ -28,7 +28,7 @@ ROLE_SPECS: tuple[RoleSpec, ...] = (
     RoleSpec(RoleCode.USER, "사용자", 100),
 )
 
-# 관리자 로그인 화면(`/auth/admin-login`)을 쓰는 역할(G2)
+# 관리자 로그인(`POST /api/v1/admin/auth/login`)만 쓰는 역할(G2). `USER`는 사용자 로그인만 쓴다.
 ADMIN_ROLE_CODES = frozenset({RoleCode.SUPER_ADMIN, RoleCode.MIDDLE_ADMIN, RoleCode.ADMIN})
 
 

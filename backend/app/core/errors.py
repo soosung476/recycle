@@ -44,8 +44,7 @@ class ErrorCode(StrEnum):
     DB_UNAVAILABLE = "DB_UNAVAILABLE"
     # 인증·내 정보(스토리 ②)
     CURRENT_PASSWORD_MISMATCH = "CURRENT_PASSWORD_MISMATCH"
-    LOGIN_FAILED = "LOGIN_FAILED"
-    LOGIN_PORTAL_MISMATCH = "LOGIN_PORTAL_MISMATCH"
+    INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED"
     PASSWORD_CHANGE_NOT_REQUIRED = "PASSWORD_CHANGE_NOT_REQUIRED"
     ORIGIN_NOT_ALLOWED = "ORIGIN_NOT_ALLOWED"
@@ -78,13 +77,9 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
     ),
     ErrorCode.DB_UNAVAILABLE: ErrorSpec(503, "DB에 연결할 수 없습니다. 잠시 후 다시 시도하세요."),
     ErrorCode.CURRENT_PASSWORD_MISMATCH: ErrorSpec(400, "현재 비밀번호가 올바르지 않습니다."),
-    # 없는 아이디·틀린 비밀번호·잠김·비활성·삭제 계정 모두 같은 코드·문구(계정 상태를 드러내지 않음)
-    ErrorCode.LOGIN_FAILED: ErrorSpec(
-        401,
-        "아이디 또는 비밀번호를 확인하세요. 같은 아이디로 5회 연속 실패하면 15분 동안 "
-        "로그인할 수 없습니다.",
-    ),
-    ErrorCode.LOGIN_PORTAL_MISMATCH: ErrorSpec(403, "이 계정은 다른 로그인 화면을 사용합니다."),
+    # 없는 아이디·틀린 비밀번호·잠김·비활성·삭제 계정과 다른 로그인 영역의 계정(비밀번호가 맞아도)
+    # 모두 같은 코드·문구다(계정 존재·상태·역할을 드러내지 않음).
+    ErrorCode.INVALID_CREDENTIALS: ErrorSpec(401, "아이디 또는 비밀번호가 올바르지 않습니다."),
     ErrorCode.PASSWORD_CHANGE_REQUIRED: ErrorSpec(
         403, "임시 비밀번호를 새 비밀번호로 변경한 뒤 이용할 수 있습니다."
     ),

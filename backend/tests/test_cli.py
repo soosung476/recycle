@@ -203,7 +203,8 @@ def test_create_superadmin_confirm_mismatch_creates_nothing(db_session: Session)
 @pytest.mark.parametrize(
     ("override", "message"),
     [
-        ({SUPERADMIN_ENV["login_id"]: "_bad"}, "오류: 아이디: "),
+        ({SUPERADMIN_ENV["login_id"]: "ro.ot01"}, "오류: 아이디: "),
+        ({SUPERADMIN_ENV["login_id"]: "r" * 21}, "오류: 아이디: "),
         ({SUPERADMIN_ENV["display_name"]: "  "}, "오류: 표시 이름: "),
         ({SUPERADMIN_ENV["email"]: "nope"}, "오류: 이메일: "),
         ({SUPERADMIN_ENV["password"]: "short pass!"}, "오류: 비밀번호: "),

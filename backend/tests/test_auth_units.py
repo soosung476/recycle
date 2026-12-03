@@ -15,6 +15,7 @@ from app.auth.tokens import (
     decode_access_token,
     hash_refresh_token,
     kst_epoch,
+    kst_from_epoch,
     new_refresh_token,
 )
 from app.core.config import get_settings
@@ -28,6 +29,9 @@ from app.core.security import (
     verify_password,
 )
 from app.members import validation
+from app.members.constants import RoleCode
+from app.members.models import Member
+from app.members.schemas import account_status, api_role, registered_via
 from tests.helpers import DUMMY_KEY, make_settings
 
 # ---- 입력 규칙 ----
@@ -35,16 +39,30 @@ from tests.helpers import DUMMY_KEY, make_settings
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [("abcd", "abcd"), ("  A.b_c-1 ", "a.b_c-1"), ("9" + "a" * 29, "9" + "a" * 29)],
+    [
+        ("abcd", "abcd"),
+        ("  Ab_c-1 ", "ab_c-1"),
+        ("9" + "a" * 19, "9" + "a" * 19),
+        ("_abc", "_abc"),  # 첫 글자 제한 없음
+        ("-ABC", "-abc"),
+        ("\tUSER_01\n", "user_01"),
+    ],
 )
-def test_login_id_accepts_4_to_30_chars(raw: str, expected: str) -> None:
+def test_login_id_accepts_letters_digits_underscore_hyphen_4_to_20(raw: str, expected: str) -> None:
     assert validation.normalize_login_id(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["abc", "a" * 31, ".abc", "-abc", "ab cd", "abçd", "Kelvin", ""])
-def test_login_id_rejects_bad_format(raw: str) -> None:
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize(
+    "raw",
+    ["abc", "a" * 21, "a.bc", ".abc", "ab cd", "abçd", "\u212aelvin", "한글아이디", "ab@cd", ""],
+)
+def test_login_id_rejects_bad_format_with_contract_message(raw: str) -> None:
+    with pytest.raises(ValueError) as excinfo:
         validation.normalize_login_id(raw)
+    assert str(excinfo.value) == (
+        "아이디는 영문·숫자·밑줄(_)·하이픈(-)으로 4~20자를 입력해 주세요."
+    )
+    assert validation.canonical_login_id(raw) is None
 
 
 def test_password_length_bounds_without_stripping() -> None:
@@ -172,6 +190,43 @@ def test_kst_epoch() -> None:
     assert kst_epoch(datetime(1970, 1, 1, 9, 0, 0)) == 0
 
 
+def test_kst_from_epoch_is_inverse_of_kst_epoch() -> None:
+    assert kst_from_epoch(0) == datetime(1970, 1, 1, 9, 0, 0)
+    value = datetime(2026, 12, 3, 23, 59, 59)
+    assert kst_from_epoch(kst_epoch(value)) == value
+    assert kst_from_epoch(kst_epoch(value)).tzinfo is None
+
+
+# ---- API 표현 값(②-보정 AC-4·AC-6) ----
+
+
+def test_api_role_values_for_every_role_code() -> None:
+    assert {code: api_role(code).value for code in RoleCode} == {
+        RoleCode.SUPER_ADMIN: "super_admin",
+        RoleCode.MIDDLE_ADMIN: "mid_admin",
+        RoleCode.ADMIN: "admin",
+        RoleCode.USER: "user",
+    }
+
+
+@pytest.mark.parametrize(
+    ("is_active", "source", "status", "via"),
+    [
+        (True, "SELF", "active", "self"),
+        (False, "SELF", "inactive", "self"),
+        (True, "ADMIN", "active", "admin"),
+        (False, "ADMIN", "inactive", "admin"),
+    ],
+)
+def test_account_status_and_registered_via(
+    is_active: bool, source: str, status: str, via: str
+) -> None:
+    member = Member(is_active=is_active, registration_source=source)
+
+    assert account_status(member).value == status
+    assert registered_via(member).value == via
+
+
 def test_refresh_token_is_random_and_hashed() -> None:
     first, second = new_refresh_token(), new_refresh_token()
     assert first != second and len(first) >= 43
@@ -196,8 +251,7 @@ def test_cookie_header_format() -> None:
 @pytest.mark.parametrize(
     ("code", "status"),
     [
-        ("LOGIN_FAILED", 401),
-        ("LOGIN_PORTAL_MISMATCH", 403),
+        ("INVALID_CREDENTIALS", 401),
         ("DUPLICATE_LOGIN_ID", 409),
         ("DUPLICATE_EMAIL", 409),
         ("PASSWORD_CHANGE_REQUIRED", 403),

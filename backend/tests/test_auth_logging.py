@@ -68,11 +68,11 @@ def test_auth_flow_does_not_log_secrets_or_pii(
     assert login.status_code == 200
     first = {name: cookie.value for name, cookie in set_cookies(login).items()}
     refreshed = send(ip_client, "POST", "/api/v1/auth/refresh", cookies=first)
-    assert refreshed.status_code == 204
+    assert refreshed.status_code == 200
     second = {name: cookie.value for name, cookie in set_cookies(refreshed).items()}
     changed = send(
         ip_client,
-        "POST",
+        "PUT",
         "/api/v1/me/password",
         cookies=second,
         json={
@@ -94,8 +94,8 @@ def test_auth_flow_does_not_log_secrets_or_pii(
     for line in (
         "POST /api/v1/auth/signup -> 201",
         "POST /api/v1/auth/login -> 200",
-        "POST /api/v1/auth/refresh -> 204",
-        "POST /api/v1/me/password -> 204",
+        "POST /api/v1/auth/refresh -> 200",
+        "PUT /api/v1/me/password -> 204",
         "로그인 실패: result=WRONG_PASSWORD",
         "사용한 리프레시 토큰 재사용",
     ):

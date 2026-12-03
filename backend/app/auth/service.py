@@ -32,6 +32,7 @@ from app.auth.tokens import (
     create_access_token,
     decode_access_token,
     hash_refresh_token,
+    kst_from_epoch,
     new_refresh_token,
 )
 from app.core.db import LOCK_CONFLICT_ATTEMPTS, get_sessionmaker, retry_on_conflict
@@ -47,20 +48,16 @@ from app.members.models import Member
 
 logger = logging.getLogger(__name__)
 
-PORTAL_MISMATCH_MESSAGES = {
-    LoginPortal.USER: "관리자 계정은 관리자 로그인 화면에서 로그인하세요.",
-    LoginPortal.ADMIN: "사용자 계정은 사용자 로그인 화면에서 로그인하세요.",
-}
-
 
 @dataclass(frozen=True)
 class IssuedTokens:
-    """쿠키로만 내보낼 토큰과 각 쿠키의 Max-Age(초)."""
+    """쿠키로만 내보낼 토큰과 각 쿠키의 Max-Age(초), 액세스 토큰 만료 시각(JWT `exp`와 같은 초)."""
 
     access_token: str
     access_max_age: int
     refresh_token: str
     refresh_max_age: int
+    access_expires_at: datetime  # KST naive
 
 
 @dataclass(frozen=True)
@@ -70,11 +67,12 @@ class LoginOutcome:
 
 
 @dataclass(frozen=True)
-class AuthSession:
-    """액세스 토큰으로 확인한 현재 회원과 토큰 묶음."""
+class AuthContext:
+    """액세스 토큰으로 확인한 현재 회원·토큰 묶음과 그 액세스 토큰의 만료 시각(`exp`, KST)."""
 
     member: Member
     family_id: uuid.UUID
+    access_expires_at: datetime
 
 
 # ---- 가입 ----
@@ -111,9 +109,11 @@ def login(
     ip_address: str | None,
     now: datetime,
 ) -> LoginOutcome:
-    """로그인. 실패는 모두 401 `LOGIN_FAILED`(같은 문구), 화면 불일치는 403(실패 수 제외).
+    """로그인. 실패는 모두 401 `INVALID_CREDENTIALS`(같은 본문)이다.
 
-    같은 아이디의 동시 시도는 회원 행 잠금으로 차례로 처리해 실패 수를 정확히 센다.
+    로그인 영역 불일치(관리자 3역할의 사용자 로그인, `USER`의 관리자 로그인)는 비밀번호가 맞아도
+    같은 401이며 토큰을 주지 않고 연속 실패 수에 넣지 않는다. 로그인 이력에는 `PORTAL_MISMATCH`로
+    남긴다. 같은 아이디의 동시 시도는 회원 행 잠금으로 차례로 처리해 실패 수를 정확히 센다.
     """
     normalized = login_id.strip().lower()  # 이력에 남길 입력 아이디
     # 가입 규칙(ASCII 영문 소문자·숫자 등)에 맞지 않는 아이디는 없는 아이디로 처리한다.
@@ -140,7 +140,7 @@ def login(
         record(result)
         db.commit()
         logger.info("로그인 실패: result=%s", result)
-        return UnauthorizedError(code=ErrorCode.LOGIN_FAILED)
+        return UnauthorizedError(code=ErrorCode.INVALID_CREDENTIALS)
 
     if member is None:
         burn_password_check(password)
@@ -169,10 +169,9 @@ def login(
         member.password_hash = updated_hash
 
     if not portal_allows(portal, member.role.role_code):
-        record(LoginResult.PORTAL_MISMATCH)
-        db.commit()
-        logger.info("로그인 화면 불일치: member_id=%s portal=%s", member.id, portal)
-        raise ForbiddenError(PORTAL_MISMATCH_MESSAGES[portal], code=ErrorCode.LOGIN_PORTAL_MISMATCH)
+        # 실패 수를 늘리지 않고(초기화도 하지 않음) 일반 실패와 같은 401을 준다.
+        logger.info("로그인 영역 불일치: member_id=%s portal=%s", member.id, portal)
+        raise fail(LoginResult.PORTAL_MISMATCH)
 
     member.failed_login_count = 0
     member.locked_until = None
@@ -209,6 +208,7 @@ def _issue_tokens(
         access_max_age=min(ACCESS_TOKEN_MAX_AGE, remaining),
         refresh_token=refresh_value,
         refresh_max_age=remaining,
+        access_expires_at=access_expires_at,
     )
 
 
@@ -343,7 +343,7 @@ def revoke_all_sessions(db: Session, member_id: uuid.UUID, now: datetime) -> int
 # ---- 액세스 토큰 인증 ----
 
 
-def authenticate(db: Session, access_token: str, *, now: datetime) -> AuthSession:
+def authenticate(db: Session, access_token: str, *, now: datetime) -> AuthContext:
     """서명·만료를 검사하고 매 요청 DB에서 회원(존재·미삭제·활성)과 묶음(미폐기·미만료)을 읽는다.
 
     캐시하지 않는다(A13·K10). 하나라도 맞지 않으면 401 `UNAUTHORIZED`.
@@ -358,17 +358,22 @@ def authenticate(db: Session, access_token: str, *, now: datetime) -> AuthSessio
     family = repository.get_family(db, claims.family_id)
     if family is None or family.member_id != member.id or not family.is_usable(now):
         raise UnauthorizedError()
-    return AuthSession(member=member, family_id=family.id)
+    return AuthContext(
+        member=member, family_id=family.id, access_expires_at=kst_from_epoch(claims.expires_at)
+    )
 
 
 # ---- 임시 비밀번호 변경(A15) ----
 
 
 def change_temporary_password(
-    db: Session, session: AuthSession, *, new_password: str, now: datetime
+    db: Session, context: AuthContext, *, new_password: str, now: datetime
 ) -> None:
-    """새 비밀번호를 저장하고 변경 필요 표시를 지운 뒤 현재 묶음을 폐기한다(다시 로그인)."""
-    member = session.member
+    """새 비밀번호를 저장하고 변경 필요 표시를 지운 뒤 현재 묶음을 폐기한다(다시 로그인).
+
+    변경 필요 표시가 없는 회원은 403 `PASSWORD_CHANGE_NOT_REQUIRED`.
+    """
+    member = context.member
     if not member.must_change_password:
         raise ForbiddenError(code=ErrorCode.PASSWORD_CHANGE_NOT_REQUIRED)
     same_as_temporary, _ = verify_password(new_password, member.password_hash)
@@ -384,7 +389,7 @@ def change_temporary_password(
         action=MemberAction.CHANGE_TEMPORARY_PASSWORD.value,
         changed_fields=["password"],
     )
-    repository.revoke_families(db, [session.family_id], now)
+    repository.revoke_families(db, [context.family_id], now)
     db.commit()
     logger.info("임시 비밀번호 변경: member_id=%s", member.id)
 

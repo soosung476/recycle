@@ -42,6 +42,11 @@ def kst_epoch(value: datetime) -> int:
     return int(value.replace(tzinfo=KST).timestamp())
 
 
+def kst_from_epoch(seconds: int) -> datetime:
+    """Unix 초 -> KST naive 시각(`kst_epoch`의 역). 응답의 `access_expires_at`에 쓴다."""
+    return datetime.fromtimestamp(seconds, KST).replace(tzinfo=None)
+
+
 def access_token_expiry(issued_at: datetime, family_expires_at: datetime) -> datetime:
     return min(issued_at + ACCESS_TOKEN_LIFETIME, family_expires_at)
 

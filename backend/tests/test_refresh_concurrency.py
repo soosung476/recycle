@@ -104,7 +104,7 @@ def test_concurrent_refresh_of_same_token_rotates_once_and_revokes_family(
     rotated = first_result["response"]
     rejected = second_result["response"]
     assert isinstance(rotated, httpx.Response) and isinstance(rejected, httpx.Response)
-    assert rotated.status_code == 204, rotated.text
+    assert rotated.status_code == 200, rotated.text
     assert rejected.status_code == 401, rejected.text
     assert rejected.json() == {"code": "UNAUTHORIZED", "message": "로그인이 필요합니다."}
     cleared = set_cookies(rejected)
@@ -184,7 +184,7 @@ def test_refresh_retries_after_lock_conflict(
 
     response = send(client, "POST", REFRESH, cookies=tokens.cookies(access=False))
 
-    assert response.status_code == 204
+    assert response.status_code == 200
     assert calls() == 2
     assert send(client, "GET", ME, cookies=tokens_from(response).cookies()).status_code == 200
 
