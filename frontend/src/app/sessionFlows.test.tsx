@@ -9,14 +9,31 @@ import { mockDb } from '../mocks/db';
 import { adminMenus, mockSuperAdmin, mockUser } from '../mocks/fixtures';
 import { apiUrl } from '../mocks/handlers';
 import { server } from '../mocks/server';
+import { dashboardCalls, FIRST_LOAD_TIMEOUT_MS } from '../test/dashboard';
 import { forbiddenProbeHandler, probeApi } from '../test/probeApi';
-import { renderApp, waitForPath } from '../test/renderApp';
+import { renderApp, waitForPath, type RenderedApp } from '../test/renderApp';
+
+/**
+ * 사용자 대시보드의 첫 조회(filters → summary → bin-hourly)가 모두 끝날 때까지 기다린다. 토큰을 만료시킨 뒤에도
+ * 대시보드 조회가 진행 중이면 그 조회도 401을 받아 refresh를 한 번 더 부르므로, 만료 전에 조용해진 것을 확인한다.
+ */
+async function waitForDashboardIdle(store: RenderedApp['store']) {
+  await waitFor(() => expect(dashboardCalls('user').binHourly).toBeGreaterThanOrEqual(1), {
+    timeout: FIRST_LOAD_TIMEOUT_MS,
+  });
+  await waitFor(() =>
+    expect(
+      Object.values(store.getState().api.queries).filter((query) => query?.status === 'pending'),
+    ).toEqual([]),
+  );
+}
 
 describe('갱신 실패 시 로그인 화면 이동(R-5)', () => {
   it('사용자 영역에서 refresh가 401이면 인증 상태를 비우고 /login으로 이동한다', async () => {
     mockDb.signIn(mockUser);
     const { router, store } = renderApp('/dashboard');
     await screen.findByRole('heading', { name: '대시보드' });
+    await waitForDashboardIdle(store);
     mockDb.expireAccessToken();
     mockDb.expireRefreshToken();
 
@@ -80,6 +97,7 @@ describe('갱신 일시 오류 시 세션 유지(R-10)', () => {
       mockDb.signIn(mockUser);
       const { router, store } = renderApp('/dashboard');
       await screen.findByRole('heading', { name: '대시보드' });
+      await waitForDashboardIdle(store);
       mockDb.expireAccessToken();
       server.use(
         http.post(apiUrl(AUTH_PATHS.refresh), () => {
@@ -121,9 +139,9 @@ describe('403 시 권한·메뉴 재조회(R-6)', () => {
     expect(mockDb.callCount('permissions')).toBe(1);
 
     const renamed = adminMenus
-      .filter((menu) => menu.key !== 'admin-system')
+      .filter((menu) => menu.key !== 'admin_system')
       .map((menu) =>
-        menu.key === 'admin-analysis'
+        menu.key === 'admin_analysis'
           ? { ...menu, children: menu.children.map((child) => ({ ...child, name: `${child.name}(새)` })) }
           : menu,
       );
@@ -148,7 +166,7 @@ describe('403 시 권한·메뉴 재조회(R-6)', () => {
     await screen.findByRole('heading', { name: '회원 관리' });
     mockDb.setMenus(
       'super_admin',
-      adminMenus.filter((menu) => menu.key !== 'admin-system'),
+      adminMenus.filter((menu) => menu.key !== 'admin_system'),
     );
 
     await act(async () => {

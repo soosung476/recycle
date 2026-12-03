@@ -1,11 +1,14 @@
 import { skipToken } from '@reduxjs/toolkit/query/react';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import { isTransientError, toApiError } from '../../api/errors';
 import type { ApiError, DashboardBin, DashboardFilters, DashboardSummary } from '../../api/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { DelayedSpinner } from '../../components/DelayedSpinner';
 import { ErrorNotice } from '../../components/ErrorNotice';
-import type { Area } from '../../routes/paths';
+import { binDetailPathFor, binsPathFor, findMenuByPath, type Area } from '../../routes/paths';
+import { selectMenus } from '../auth/authSlice';
+import { binListSetFromDashboard } from '../bins/binsSlice';
 import { BinHourlyCard } from './BinHourlyCard';
 import {
   DASHBOARD_REFRESH_INTERVAL_MS,
@@ -23,10 +26,11 @@ import {
   selectDashboardConditions,
   type DashboardConditions,
 } from './dashboardSlice';
-import { formatClockKst, formatPeriodRange, NO_VALUE, zoneDisplayNames } from './format';
+import { formatClockKst, NO_VALUE, zoneDisplayNames } from './format';
 import { KpiCards } from './KpiCards';
 import { PeriodComparisonCard } from './PeriodComparisonCard';
 import { QueryConditionsCard } from './QueryConditionsCard';
+import { PeriodMetaItem, UploadMetaItem } from './ResultMeta';
 import { ZoneDetailTableCard, ZoneOverChartCard } from './ZoneCharts';
 
 /** 화면에 있는 동안 1분마다 다시 부르고, 다시 열면(마운트) 바로 다시 부른다(U11). */
@@ -36,11 +40,6 @@ const QUERY_OPTIONS = {
 } as const;
 
 const EMPTY_BINS: readonly DashboardBin[] = [];
-
-const RESULT_TYPE_LABELS: Record<string, string> = {
-  bin_latest: '최신 상태',
-  bin_hourly: '시간대 집계',
-};
 
 /** 오류를 화면 오류로. 없으면 null */
 function errorOf(error: unknown): ApiError | null {
@@ -60,29 +59,10 @@ interface BaseInfoProps {
 
 /** 기준 정보(R-8): 기준 기간, 결과 파일별 업로드 시각, 마지막으로 불러온 시각, 자동 새로 고침 안내 */
 function BaseInfo({ conditions, summary, lastLoadedAt }: BaseInfoProps) {
-  const files = summary?.result?.files ?? [];
   return (
     <dl className="dashboard-meta">
-      <div className="dashboard-meta__item">
-        <dt>기준 기간</dt>
-        <dd>
-          {formatPeriodRange(conditions.periodStart, summary?.period_end)}{' '}
-          <span className="dashboard-meta__note">(KST, 종료 시각 제외)</span>
-        </dd>
-      </div>
-      <div className="dashboard-meta__item">
-        <dt>결과 업로드 시각</dt>
-        <dd>
-          {files.length === 0
-            ? NO_VALUE
-            : files.map((file) => (
-                <span key={file.result_type} className="dashboard-meta__file">
-                  {RESULT_TYPE_LABELS[file.result_type] ?? file.result_type}({file.file_name}){' '}
-                  {file.uploaded_at}
-                </span>
-              ))}
-        </dd>
-      </div>
+      <PeriodMetaItem periodStart={conditions.periodStart} periodEnd={summary?.period_end} />
+      <UploadMetaItem files={summary?.result?.files ?? []} />
       <div className="dashboard-meta__item">
         <dt>마지막으로 불러온 시각</dt>
         <dd>{lastLoadedAt ? formatClockKst(lastLoadedAt) : NO_VALUE}</dd>
@@ -98,9 +78,14 @@ function BaseInfo({ conditions, summary, lastLoadedAt }: BaseInfoProps) {
  */
 export function DashboardPage({ area }: { area: Area }) {
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
   const titleId = useId();
   const conditions = useAppSelector((state) => selectDashboardConditions(state, area));
+  const menus = useAppSelector(selectMenus);
   const [refreshing, setRefreshing] = useState(false);
+  // 결과 탐색(S4): 그 영역의 수거함 메뉴 권한이 있을 때만 목록·상세 연결을 보인다.
+  const binsPath = binsPathFor(area);
+  const canOpenBins = findMenuByPath(menus, binsPath) !== null;
 
   const filtersQuery = useDashboardFiltersQuery(area, QUERY_OPTIONS);
   const filters: DashboardFilters | undefined = filtersQuery.data;
@@ -183,6 +168,19 @@ export function DashboardPage({ area }: { area: Area }) {
     dispatch(comparePeriodApplied({ area, comparePeriodStart }));
   }
 
+  /** 그 구역의 수거함 목록으로: 목록 조건을 대시보드 적용 기간·그 구역·'전체' 탭·1쪽으로 맞추고 이동한다. */
+  function openZoneBins(zoneId: string) {
+    if (!active) return;
+    dispatch(binListSetFromDashboard({ area, periodStart: active.periodStart, zoneId }));
+    void navigate(binsPath);
+  }
+
+  /** 차트 2 선택 수거함의 상세로: 목록 조건을 대시보드 기간·그 수거함의 구역·'전체' 탭으로 맞춘다. */
+  function prepareBinDetail(bin: DashboardBin) {
+    if (!active) return;
+    dispatch(binListSetFromDashboard({ area, periodStart: active.periodStart, zoneId: bin.zone_id }));
+  }
+
   /** '지금 새로 고침': 현재 조건의 쿼리를 모두 즉시 다시 부른다. 그동안 기존 값은 그대로 둔다. */
   async function refreshNow() {
     if (refreshing) return;
@@ -259,8 +257,16 @@ export function DashboardPage({ area }: { area: Area }) {
           />
           {result ? (
             <>
-              <ZoneOverChartCard zones={result.zones} zoneNames={zoneNames} />
-              <ZoneDetailTableCard zones={result.zones} zoneNames={zoneNames} />
+              <ZoneOverChartCard
+                zones={result.zones}
+                zoneNames={zoneNames}
+                onOpenZoneBins={canOpenBins ? openZoneBins : undefined}
+              />
+              <ZoneDetailTableCard
+                zones={result.zones}
+                zoneNames={zoneNames}
+                onOpenZoneBins={canOpenBins ? openZoneBins : undefined}
+              />
             </>
           ) : (
             noData
@@ -278,6 +284,11 @@ export function DashboardPage({ area }: { area: Area }) {
               lastLoadedAt: binQuery.fulfilledTimeStamp,
               onRetry: () => void binQuery.refetch(),
             }}
+            detailLink={
+              canOpenBins
+                ? { pathFor: (binId) => binDetailPathFor(area, binId), onOpen: prepareBinDetail }
+                : undefined
+            }
           />
         </>
       );

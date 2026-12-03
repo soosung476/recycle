@@ -5,11 +5,8 @@ export const CHART_COLORS = {
   /** 경고(경보 기준선, 점선) */
   warning: '#B45309',
   text: '#14532D',
-  /**
-   * 보조색. global.css의 `--color-muted`(S1 값 #3F6212)와 같게 둔다. S3 화면 구성의 보조색은 #3F6B4F라
-   * 값을 바꿀 때는 두 곳을 함께 바꾼다(SVG 속성에는 CSS 변수를 쓰지 않는다).
-   */
-  axis: '#3F6212',
+  /** 보조색(축). global.css의 `--color-muted`와 같은 값이다(SVG 속성에는 CSS 변수를 쓰지 않는다). */
+  axis: '#3F6B4F',
   grid: '#DCFCE7',
   cursor: '#F0FDF4',
 } as const;

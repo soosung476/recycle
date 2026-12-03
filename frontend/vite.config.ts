@@ -32,6 +32,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // 색 토큰 테스트가 global.css 원문(?raw)을 읽는다. 그 밖의 CSS는 테스트에서 처리하지 않는다(기본값).
+    css: { include: [/src\/styles\/global\.css/] },
     restoreMocks: true,
     unstubGlobals: true,
   },

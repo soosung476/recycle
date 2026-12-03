@@ -225,6 +225,182 @@ export interface DashboardBinHourly {
   points: DashboardHourlyPoint[];
 }
 
+/* ───────────── 수거함 목록·상세·점검 요청(S4) ─────────────
+ * 사용자 `/api/v1/bins/*`(담당 구역만, 수거함 메뉴 read)와 관리자 `/api/v1/admin/bins/*`(전체, admin_bins read)가
+ * 같은 요청·응답 형태를 쓴다. 점검 요청 등록은 사용자 영역에만 있다(bins create).
+ * 조회 조건은 URL 쿼리가 아니라 POST 본문으로 보낸다(F3). 기간은 시작 포함·종료 제외, 12시간이다.
+ */
+
+/** GET .../bins/filters. 의미는 대시보드 filters와 같고 수거함 유형 목록이 더 있다. */
+export interface BinFilters extends DashboardFilters {
+  /** 조회 범위 master의 수거함 유형(가나다순) */
+  bin_types: string[];
+}
+
+/**
+ * - recommended: 수거 권장(is_over_threshold = 1). 초과 폭 내림차순 → 적재율 내림차순 → bin_id 오름차순 고정(R1)
+ * - all: 확인된 수거함(is_over_threshold 0·1). status로 거른다.
+ * - unknown: 미확인(is_over_threshold null, R8)
+ */
+export type BinListTab = 'recommended' | 'all' | 'unknown';
+
+/** all 탭의 상태 필터. 다른 탭에서는 null이다. */
+export type BinStatusFilter = 'over' | 'normal';
+
+export type BinSortKey =
+  | 'bin_id'
+  | 'bin_name'
+  | 'zone'
+  | 'fill_pct'
+  | 'excess_pct'
+  | 'measured_at'
+  | 'last_collected_at';
+
+export type SortDirection = 'asc' | 'desc';
+
+export interface BinSort {
+  key: BinSortKey;
+  direction: SortDirection;
+}
+
+/** 한 페이지 행 수(U7) */
+export type BinPageSize = 10 | 20 | 50;
+
+/** POST .../bins/list 본문 */
+export interface BinListRequest {
+  period_start: string;
+  /** null이면 조회 범위 전체 구역 */
+  zone_id: string | null;
+  /** null이면 전체 유형 */
+  bin_type: string | null;
+  tab: BinListTab;
+  /** all 탭에서만 쓰고 그 밖의 탭은 null */
+  status: BinStatusFilter | null;
+  /** 앞뒤 공백을 뺀 값(50자 이하). ""이면 조건 없음. bin_id·bin_name 부분 일치, 대소문자 무시 */
+  keyword: string;
+  /** recommended 탭은 무시(null을 보낸다). all·unknown이 null이면 bin_id 오름차순 */
+  sort: BinSort | null;
+  /** 1부터 */
+  page: number;
+  page_size: BinPageSize;
+}
+
+/** 목록 행: 기간 종료 시점의 최신 상태(bin_latest) */
+export interface BinRow {
+  bin_id: string;
+  bin_name: string;
+  zone_id: string;
+  zone_name: string;
+  bin_type: string;
+  /** 미확인이면 null. 0으로 바꾸지 않는다. */
+  fill_pct: number | null;
+  threshold_pct: number;
+  /** fill_pct − threshold_pct. 미확인이면 null */
+  excess_pct: number | null;
+  /** 1 초과, 0 정상, null 미확인 */
+  is_over_threshold: 0 | 1 | null;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  measured_at: string | null;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  last_collected_at: string | null;
+  /** 이 수거함에 처리 중(received·reviewing) 점검 요청이 있는지 */
+  has_open_request: boolean;
+}
+
+/** 탭별 건수: 탭·상태 필터·정렬·페이지를 뺀 조건(기간·구역·유형·검색어) 기준 */
+export interface BinListCounts {
+  recommended: number;
+  all: number;
+  unknown: number;
+}
+
+export interface BinListResult {
+  files: DashboardResultFile[];
+  counts: BinListCounts;
+  /** 현재 탭·상태 필터 조건의 전체 행 수 */
+  total: number;
+  /** 서버가 보정한 쪽(마지막 쪽을 넘으면 마지막 쪽, total 0이면 1) */
+  page: number;
+  page_size: BinPageSize;
+  items: BinRow[];
+}
+
+/** POST .../bins/list 응답. 기간·구역·유형 조건에 맞는 최신 상태 행이 없으면 result가 null이다. */
+export interface BinListResponse {
+  period_start: string;
+  period_end: string;
+  result: BinListResult | null;
+}
+
+/** POST .../bins/detail 본문 */
+export interface BinDetailRequest {
+  period_start: string;
+  bin_id: string;
+}
+
+export type InspectionRequestStatus = 'received' | 'reviewing' | 'done' | 'on_hold';
+export type InspectionResult = 'collection_needed' | 'site_check_needed' | 'on_hold';
+
+/** 점검 요청. 처리 중은 received·reviewing이다. */
+export interface InspectionRequest {
+  request_id: string;
+  bin_id: string;
+  reason: string;
+  status: InspectionRequestStatus;
+  result: InspectionResult | null;
+  result_reason: string | null;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  created_at: string;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  processed_at: string | null;
+}
+
+export interface BinDetailBin {
+  bin_id: string;
+  bin_name: string;
+  zone_id: string;
+  zone_name: string;
+  bin_type: string;
+  threshold_pct: number;
+}
+
+/** 센서 최신 상태(bin_latest 한 행) */
+export interface BinDetailLatest {
+  fill_pct: number | null;
+  excess_pct: number | null;
+  is_over_threshold: 0 | 1 | null;
+  measured_at: string | null;
+  last_collected_at: string | null;
+}
+
+export interface BinDetailInspection {
+  has_open_request: boolean;
+  /** 사용자 본인 요청(최신순). 관리자 응답은 항상 [] */
+  my_requests: InspectionRequest[];
+}
+
+/**
+ * POST .../bins/detail 응답. 없거나 담당 밖이면 404 BIN_NOT_FOUND.
+ * 기간에 이 수거함의 최신 상태 행이 없으면 latest가 null이다.
+ */
+export interface BinDetail {
+  period_start: string;
+  period_end: string;
+  bin: BinDetailBin;
+  latest: BinDetailLatest | null;
+  files: DashboardResultFile[];
+  /** S3 bin-hourly와 같다(hour_start 순, 관측 없는 시간대는 행이 없다). */
+  points: DashboardHourlyPoint[];
+  inspection: BinDetailInspection;
+}
+
+/** POST /api/v1/bins/inspection-requests 본문(사용자만) → 201 InspectionRequest */
+export interface CreateInspectionRequest {
+  bin_id: string;
+  /** 앞뒤 공백을 뺀 값(1~500자, 코드 포인트) */
+  reason: string;
+}
+
 /** 서버 오류 본문 */
 export interface ApiErrorBody {
   code: string;

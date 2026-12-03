@@ -2,11 +2,13 @@ import type { ReactNode } from 'react';
 import { Navigate, type RouteObject } from 'react-router';
 import { MyProfilePage } from '../features/account/MyProfilePage';
 import { PasswordChangePage } from '../features/account/PasswordChangePage';
+import { BinDetailScreen, BinListScreen } from '../features/bins/BinsScreens';
 import { DashboardScreen } from '../features/dashboard/DashboardScreen';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { UserHomePage } from '../pages/UserHomePage';
 import { AreaGuard, ChangeRequiredRoute, LoginRoute, MenuRoute, SignupRoute } from './guards';
 import {
+  ADMIN_BINS_PATH,
   ADMIN_DASHBOARD_PATH,
   ADMIN_HOME_PATH,
   ADMIN_LOGIN_PATH,
@@ -15,6 +17,7 @@ import {
   ADMIN_PROFILE_PATH,
   CHANGE_REQUIRED_PATH,
   SIGNUP_PATH,
+  USER_BINS_PATH,
   USER_DASHBOARD_PATH,
   USER_LOGIN_PATH,
   USER_MENU_PATHS,
@@ -26,6 +29,8 @@ import {
 const MENU_SCREENS: Partial<Record<string, ReactNode>> = {
   [USER_DASHBOARD_PATH]: <DashboardScreen area="user" />,
   [ADMIN_DASHBOARD_PATH]: <DashboardScreen area="admin" />,
+  [USER_BINS_PATH]: <BinListScreen area="user" />,
+  [ADMIN_BINS_PATH]: <BinListScreen area="admin" />,
   [USER_PROFILE_PATH]: <MyProfilePage area="user" />,
   [USER_PASSWORD_PATH]: <PasswordChangePage area="user" />,
   [ADMIN_PROFILE_PATH]: <MyProfilePage area="admin" />,
@@ -34,6 +39,18 @@ const MENU_SCREENS: Partial<Record<string, ReactNode>> = {
 
 function menuRoute(path: string): RouteObject {
   return { path, element: <MenuRoute path={path}>{MENU_SCREENS[path]}</MenuRoute> };
+}
+
+/** 수거함 상세: 접근은 상위 수거함 메뉴(목록 경로)의 판정을 그대로 쓴다. */
+function binDetailRoute(listPath: string, area: 'user' | 'admin'): RouteObject {
+  return {
+    path: `${listPath}/:binId`,
+    element: (
+      <MenuRoute path={listPath}>
+        <BinDetailScreen area={area} />
+      </MenuRoute>
+    ),
+  };
 }
 
 /**
@@ -52,6 +69,7 @@ export const appRoutes: RouteObject[] = [
     children: [
       { index: true, element: <Navigate to={ADMIN_HOME_PATH} replace /> },
       ...ADMIN_MENU_PATHS.map(menuRoute),
+      binDetailRoute(ADMIN_BINS_PATH, 'admin'),
       { path: '*', element: <NotFoundPage /> },
     ],
   },
@@ -61,6 +79,7 @@ export const appRoutes: RouteObject[] = [
     children: [
       { index: true, element: <UserHomePage /> },
       ...USER_MENU_PATHS.map(menuRoute),
+      binDetailRoute(USER_BINS_PATH, 'user'),
     ],
   },
   { path: '*', element: <NotFoundPage standalone /> },

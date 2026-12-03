@@ -15,6 +15,12 @@ export const CHANGE_REQUIRED_PATH = '/password/change-required';
 export const USER_DASHBOARD_PATH = '/dashboard';
 export const ADMIN_DASHBOARD_PATH = ADMIN_HOME_PATH;
 
+/** 수거함 목록(S4). 상세는 `<목록 경로>/:binId`이고 접근 판정은 목록 메뉴를 따른다. */
+export const USER_BINS_PATH = '/bins';
+export const ADMIN_BINS_PATH = '/admin/bins';
+/** 조치 요청 관리(관리자, S9 화면 예정) */
+export const ADMIN_REQUESTS_PATH = '/admin/requests';
+
 export const USER_PROFILE_PATH = '/me';
 export const USER_PASSWORD_PATH = '/me/password';
 export const ADMIN_PROFILE_PATH = '/admin/me';
@@ -26,14 +32,14 @@ export const ADMIN_PASSWORD_PATH = '/admin/me/password';
  */
 export const USER_MENU_PATHS = [
   USER_DASHBOARD_PATH,
-  '/bins',
+  USER_BINS_PATH,
   USER_PROFILE_PATH,
   USER_PASSWORD_PATH,
 ] as const;
 export const ADMIN_MENU_PATHS = [
   ADMIN_DASHBOARD_PATH,
-  '/admin/bins',
-  '/admin/requests',
+  ADMIN_BINS_PATH,
+  ADMIN_REQUESTS_PATH,
   '/admin/results',
   '/admin/raw-data',
   '/admin/members',
@@ -65,6 +71,15 @@ export function profilePathFor(area: Area): string {
 
 export function passwordPathFor(area: Area): string {
   return area === 'admin' ? ADMIN_PASSWORD_PATH : USER_PASSWORD_PATH;
+}
+
+export function binsPathFor(area: Area): string {
+  return area === 'admin' ? ADMIN_BINS_PATH : USER_BINS_PATH;
+}
+
+/** 수거함 상세 경로. ID는 경로 조각으로 인코딩한다. */
+export function binDetailPathFor(area: Area, binId: string): string {
+  return `${binsPathFor(area)}/${encodeURIComponent(binId)}`;
 }
 
 /** 권한 메뉴(상위·하위)에서 경로가 같은 메뉴를 찾는다. */

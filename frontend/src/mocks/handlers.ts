@@ -2,12 +2,17 @@
  * MSW 목 API 핸들러(임시 계약). 브라우저 워커와 테스트(msw/node)가 같은 핸들러를 쓴다.
  */
 import { http, HttpResponse } from 'msw';
-import { ACCOUNT_PATHS, API_BASE_URL, AUTH_PATHS, DASHBOARD_PATHS } from '../api/config';
+import {
+  ACCOUNT_PATHS,
+  API_BASE_URL,
+  AUTH_PATHS,
+  BIN_PATHS,
+  DASHBOARD_PATHS,
+  INSPECTION_REQUESTS_PATH,
+} from '../api/config';
 import {
   isAdminRole,
   type ApiErrorBody,
-  type DashboardBinHourly,
-  type DashboardSummary,
   type LoginRequest,
   type Role,
 } from '../api/types';
@@ -18,6 +23,13 @@ import {
   validateTemporaryPasswordChange,
 } from '../features/account/validation';
 import type { FieldErrors } from '../components/form/formErrors';
+import {
+  binDetailFor,
+  binFiltersFor,
+  binListFor,
+  createInspectionFor,
+  hasBinsAction,
+} from './binsMock';
 import {
   dashboardBinHourlyFor,
   dashboardFiltersFor,
@@ -106,8 +118,10 @@ function dashboardAccount(area: DashboardArea): MockAccount | Response {
   return account;
 }
 
-function outcomeResponse(outcome: MockDashboardOutcome<DashboardSummary | DashboardBinHourly>) {
-  return outcome.ok ? HttpResponse.json(outcome.data) : errorResponse(outcome.status, outcome.body);
+function outcomeResponse<T extends object>(outcome: MockDashboardOutcome<T>, successStatus = 200) {
+  return outcome.ok
+    ? HttpResponse.json(outcome.data, { status: successStatus })
+    : errorResponse(outcome.status, outcome.body);
 }
 
 /** 대시보드(S3): 사용자·관리자 경로가 같은 형태로 응답하고, 사용자는 담당 구역만 집계한다. */
@@ -136,6 +150,61 @@ function dashboardHandlers(area: DashboardArea) {
     }),
   ];
 }
+
+type BinsArea = keyof typeof BIN_PATHS;
+
+/**
+ * 수거함 호출 기록 키. 사용자 영역은 `bins:<name>`, 관리자 영역은 `admin-bins:<name>`이다
+ * (예: `bins:list`, `admin-bins:detail`, `bins:inspection-requests`).
+ */
+export function binsCallKey(area: BinsArea, name: 'filters' | 'list' | 'detail' | 'inspection-requests') {
+  return `${area === 'admin' ? 'admin-bins' : 'bins'}:${name}`;
+}
+
+const forbidden = () => errorResponse(403, { code: 'FORBIDDEN', message: '권한이 없습니다.' });
+
+/** 수거함 API의 인증·영역·메뉴 실행권 확인. 통과하면 현재 계정을 돌려준다. */
+function binsAccount(area: BinsArea, action: 'read' | 'create'): MockAccount | Response {
+  const account = dashboardAccount(area);
+  if (account instanceof Response) return account;
+  return hasBinsAction(account, area, action) ? account : forbidden();
+}
+
+/** 수거함 목록·상세(S4): 사용자·관리자 경로가 같은 형태로 응답하고, 사용자는 담당 구역만 본다. */
+function binsHandlers(area: BinsArea) {
+  const paths = BIN_PATHS[area];
+  return [
+    http.get(apiUrl(paths.filters), () => {
+      mockDb.recordCall(binsCallKey(area, 'filters'));
+      const account = binsAccount(area, 'read');
+      if (account instanceof Response) return account;
+      return HttpResponse.json(binFiltersFor(account));
+    }),
+    http.post(apiUrl(paths.list), async ({ request }) => {
+      const body = await readJson(request);
+      mockDb.recordCall(binsCallKey(area, 'list'), body);
+      const account = binsAccount(area, 'read');
+      if (account instanceof Response) return account;
+      return outcomeResponse(binListFor(account, body));
+    }),
+    http.post(apiUrl(paths.detail), async ({ request }) => {
+      const body = await readJson(request);
+      mockDb.recordCall(binsCallKey(area, 'detail'), body);
+      const account = binsAccount(area, 'read');
+      if (account instanceof Response) return account;
+      return outcomeResponse(binDetailFor(account, area, body));
+    }),
+  ];
+}
+
+/** 점검 요청 등록(사용자 영역만, 수거함 메뉴 create) */
+const inspectionRequestHandler = http.post(apiUrl(INSPECTION_REQUESTS_PATH), async ({ request }) => {
+  const body = await readJson(request);
+  mockDb.recordCall(binsCallKey('user', 'inspection-requests'), body);
+  const account = binsAccount('user', 'create');
+  if (account instanceof Response) return account;
+  return outcomeResponse(createInspectionFor(account, body), 201);
+});
 
 export const handlers = [
   loginHandler(AUTH_PATHS.login, 'login', (role) => role === 'user'),
@@ -275,4 +344,7 @@ export const handlers = [
 
   ...dashboardHandlers('user'),
   ...dashboardHandlers('admin'),
+  ...binsHandlers('user'),
+  ...binsHandlers('admin'),
+  inspectionRequestHandler,
 ];

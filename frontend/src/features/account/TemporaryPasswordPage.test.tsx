@@ -166,6 +166,8 @@ describe('임시 비밀번호 강제 변경(R-8, A15)', () => {
     const { router, user } = renderApp('/admin/login');
     await submitLogin(user, mockAdmin.user.login_id, mockAdmin.password, '관리자 로그인');
     await waitForPath(router, CHANGE_REQUIRED);
+    // 경로가 바뀐 뒤 화면이 그려질 때까지 기다린다(loginAsTempUser와 같다).
+    await screen.findByRole('heading', { name: '새 비밀번호 설정' });
 
     await submitNewPassword(user, NEW_PASSWORD);
 

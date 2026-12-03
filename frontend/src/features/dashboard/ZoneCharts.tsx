@@ -16,7 +16,14 @@ import { formatCount, formatPercent, zoneLabel } from './format';
 interface ZoneRowsProps {
   zones: readonly DashboardZoneSummary[];
   zoneNames: ReadonlyMap<string, string>;
+  /**
+   * 그 구역의 수거함 목록으로 가기(결과 탐색, S4). 수거함 메뉴 권한이 없으면 넘기지 않아 연결을 숨긴다.
+   */
+  onOpenZoneBins?: (zoneId: string) => void;
 }
+
+/** 표의 행 동작 칸('수거함 목록 보기'). 값 칸이 아니라는 표시로 class를 붙인다. */
+export const ROW_ACTION_CLASS = 'data-table__action';
 
 const BAR_ROW_HEIGHT = 32;
 const CHART_PADDING = 48;
@@ -41,7 +48,7 @@ function chartSummary(rows: { label: string; over_count: number }[]): string {
  * 차트 1 '구역별 기준 초과 건수'(R-9): 구역별 over_count(건)의 가로 막대 차트.
  * 막대 끝에 값을 글자로 쓰고, 같은 데이터를 '표로 보기' 표로도 제공한다(R-11).
  */
-export function ZoneOverChartCard({ zones, zoneNames }: ZoneRowsProps) {
+export function ZoneOverChartCard({ zones, zoneNames, onOpenZoneBins }: ZoneRowsProps) {
   const titleId = useId();
   const rows = sortedByZoneId(zones).map((zone) => ({
     zone_id: zone.zone_id,
@@ -54,7 +61,14 @@ export function ZoneOverChartCard({ zones, zoneNames }: ZoneRowsProps) {
     <section className="dashboard-card" aria-labelledby={titleId}>
       <h2 id={titleId}>구역별 기준 초과 건수</h2>
       <p className="dashboard-card__lead">단위: 건(기간 내 시간대 집계의 초과 관측 합)</p>
-      <div className="chart" role="img" aria-label={chartSummary(rows)}>
+      {onOpenZoneBins && (
+        <p className="chart-hint">막대를 누르면 그 구역의 수거함 목록으로 이동합니다.</p>
+      )}
+      <div
+        className={onOpenZoneBins ? 'chart chart--clickable' : 'chart'}
+        role="img"
+        aria-label={chartSummary(rows)}
+      >
         <ResponsiveContainer
           width="100%"
           height={height}
@@ -89,6 +103,10 @@ export function ZoneOverChartCard({ zones, zoneNames }: ZoneRowsProps) {
               name="초과 관측(건)"
               fill={CHART_COLORS.primary}
               isAnimationActive={false}
+              onClick={(_bar, index) => {
+                const row = rows[index];
+                if (row && onOpenZoneBins) onOpenZoneBins(row.zone_id);
+              }}
             >
               <LabelList
                 dataKey="over_count"
@@ -128,8 +146,9 @@ export function ZoneOverChartCard({ zones, zoneNames }: ZoneRowsProps) {
 
 /**
  * 구역·기간 상세 표(R-9): 구역 ID 순. 실제 0은 0·0.0%로, 초과 관측률이 없으면(유효 관측 0건) '—'로 쓴다.
+ * 수거함 메뉴 권한이 있으면 행마다 '수거함 목록 보기'를 둔다(결과 탐색, S4).
  */
-export function ZoneDetailTableCard({ zones, zoneNames }: ZoneRowsProps) {
+export function ZoneDetailTableCard({ zones, zoneNames, onOpenZoneBins }: ZoneRowsProps) {
   const titleId = useId();
   return (
     <section className="dashboard-card" aria-labelledby={titleId}>
@@ -157,6 +176,11 @@ export function ZoneDetailTableCard({ zones, zoneNames }: ZoneRowsProps) {
               <th scope="col" className="num">
                 초과 관측률(%)
               </th>
+              {onOpenZoneBins && (
+                <th scope="col" className={ROW_ACTION_CLASS}>
+                  수거함
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -169,6 +193,18 @@ export function ZoneDetailTableCard({ zones, zoneNames }: ZoneRowsProps) {
                 <td className="num">{formatCount(zone.measurement_count)}</td>
                 <td className="num">{formatCount(zone.over_count)}</td>
                 <td className="num">{formatPercent(zone.over_rate_pct)}</td>
+                {onOpenZoneBins && (
+                  <td className={ROW_ACTION_CLASS}>
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      onClick={() => onOpenZoneBins(zone.zone_id)}
+                    >
+                      수거함 목록 보기{' '}
+                      <span className="visually-hidden">({zoneLabel(zoneNames, zone)})</span>
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

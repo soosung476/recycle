@@ -1,5 +1,5 @@
 /**
- * 목 서버의 메모리 상태: 계정 목록과 세션 하나. 실제 서버의 HttpOnly 쿠키 대신 메모리에 세션을 둔다.
+ * 목 서버의 메모리 상태: 계정 목록·세션 하나·점검 요청(S4). 실제 서버의 HttpOnly 쿠키 대신 메모리에 세션을 둔다.
  * 가입·내 정보 수정·비밀번호 변경은 이 메모리 계정에 반영된다(R-1 ⑥).
  * 브라우저 새로고침이나 테스트 사이(reset)에 픽스처 값으로 초기화된다.
  */
@@ -13,6 +13,7 @@ import type {
 } from '../api/types';
 import { formatKst } from '../lib/kst';
 import { defaultMenusFor, mockAccounts, type MockAccount } from './fixtures';
+import { mockInspectionSeeds, type MockInspectionRequest } from './inspectionData';
 
 /** 액세스 토큰 수명(A4, 8시간) */
 export const MOCK_ACCESS_TTL_MS = 8 * 60 * 60 * 1000;
@@ -27,6 +28,10 @@ interface MockSession {
 
 export interface SignInOptions {
   accessTtlMs?: number;
+}
+
+function cloneInspection(request: MockInspectionRequest): MockInspectionRequest {
+  return { ...request };
 }
 
 function cloneAccount(account: MockAccount): MockAccount {
@@ -45,6 +50,8 @@ function createMockDb() {
   let calls = new Map<string, number>();
   let bodies = new Map<string, unknown[]>();
   let createdCount = 0;
+  let inspections: MockInspectionRequest[] = mockInspectionSeeds.map(cloneInspection);
+  let inspectionCount = mockInspectionSeeds.length;
 
   function accountById(id: string): MockAccount | null {
     return accounts.find((account) => account.user.id === id) ?? null;
@@ -78,6 +85,8 @@ function createMockDb() {
       calls = new Map();
       bodies = new Map();
       createdCount = 0;
+      inspections = mockInspectionSeeds.map(cloneInspection);
+      inspectionCount = mockInspectionSeeds.length;
     },
 
     /** 핸들러 호출 횟수와 요청 본문 기록(테스트 확인용) */
@@ -212,6 +221,29 @@ function createMockDb() {
       if (!account) throw new Error(`없는 목 계정입니다: ${accountId}`);
       account.password = password;
       if (options.clearMustChange) account.user.must_change_password = false;
+    },
+
+    /** 점검 요청 전체(모든 사용자, 등록 순). 복사본을 돌려준다. */
+    inspectionRequests(): MockInspectionRequest[] {
+      return inspections.map(cloneInspection);
+    },
+
+    /** 점검 요청을 접수 상태로 등록한다(검사는 핸들러가 한다). */
+    createInspectionRequest(ownerId: string, binId: string, reason: string): MockInspectionRequest {
+      inspectionCount += 1;
+      const request: MockInspectionRequest = {
+        request_id: `mock-ir-${String(inspectionCount).padStart(4, '0')}`,
+        owner_id: ownerId,
+        bin_id: binId,
+        reason,
+        status: 'received',
+        result: null,
+        result_reason: null,
+        created_at: formatKst(Date.now()),
+        processed_at: null,
+      };
+      inspections = [...inspections, request];
+      return cloneInspection(request);
     },
 
     toProfile(account: MockAccount): MyProfile {

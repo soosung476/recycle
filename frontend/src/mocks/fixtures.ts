@@ -2,7 +2,16 @@
  * MSW 목 픽스처. 계정 값은 개발·테스트 전용이며 실제 비밀값이 아니다.
  * 목 서버(db.ts)는 이 값을 복사해 메모리에서 바꾸므로 픽스처 객체 자체는 바뀌지 않는다.
  */
-import type { AccountStatus, AuthUser, MenuNode, RegisteredVia, Role } from '../api/types';
+import {
+  isAdminRole,
+  type AccountStatus,
+  type AdminRole,
+  type AuthUser,
+  type MenuAction,
+  type MenuNode,
+  type RegisteredVia,
+  type Role,
+} from '../api/types';
 
 export interface MockAccountProfile {
   email: string;
@@ -112,63 +121,99 @@ export const mockUserWithoutZones: MockAccount = {
   },
 };
 
+/** 중간관리자(역할별 기본 권한 확인용, S4) */
+export const mockMidAdmin: MockAccount = {
+  user: {
+    id: 'mock-user-0006',
+    login_id: 'mock-midadmin',
+    display_name: '목업 중간관리자',
+    role: 'mid_admin',
+    must_change_password: false,
+  },
+  password: 'mock-midadmin-pass',
+  profile: {
+    email: 'midadmin@mock.example',
+    phone: null,
+    status: 'active',
+    created_at: '2026-12-01 09:10:00',
+    registered_via: 'admin',
+  },
+};
+
 export const mockAccounts: readonly MockAccount[] = [
   mockSuperAdmin,
   mockUser,
   mockTempUser,
   mockAdmin,
   mockUserWithoutZones,
+  mockMidAdmin,
 ];
 
-const ALL_ACTIONS: MenuNode['actions'] = [
-  'read',
-  'create',
-  'update',
-  'delete',
-  'download',
-  'apply',
-  'status',
-];
-
-function leaf(key: string, name: string, path: string, actions: MenuNode['actions']): MenuNode {
+function leaf(key: string, name: string, path: string, actions: MenuAction[]): MenuNode {
   return { key, name, path, children: [], actions };
 }
 
+/** 상위 메뉴는 path null·actions 빈 배열이다. */
 function group(key: string, name: string, children: MenuNode[]): MenuNode {
   return { key, name, path: null, children, actions: [] };
 }
 
-export const adminMenus: MenuNode[] = [
-  group('admin-analysis', '분석', [
-    leaf('admin-dashboard', '대시보드', '/admin/dashboard', ['read']),
-    leaf('admin-bins', '수거함', '/admin/bins', ['read', 'download']),
-  ]),
-  group('admin-operations', '운영', [
-    leaf('admin-requests', '조치 요청 관리', '/admin/requests', ['read', 'update', 'status']),
-    leaf('admin-results', '전처리 결과 관리', '/admin/results', ['read', 'create', 'apply']),
-    leaf('admin-raw-data', '별도 데이터 관리', '/admin/raw-data', ['read', 'download']),
-  ]),
-  group('admin-system', '시스템', [
-    leaf('admin-members', '회원 관리', '/admin/members', ALL_ACTIONS),
-    leaf('admin-permissions', '권한·메뉴 관리', '/admin/permissions', ['read', 'update']),
-  ]),
-  group('admin-account', '내 계정', [
-    leaf('admin-me', '내 정보', '/admin/me', ['read', 'update']),
-    leaf('admin-password', '비밀번호 변경', '/admin/me/password', ['update']),
-  ]),
-];
+/**
+ * 관리자 역할별 기능 실행권. 백엔드 ③(f4da7ea) readMe '권한·메뉴'의 기본 권한표와 같다.
+ * 표에 없는 메뉴는 세 역할이 같다.
+ */
+const ADMIN_RESULTS_ACTIONS: Record<AdminRole, MenuAction[]> = {
+  super_admin: ['read', 'apply', 'download'],
+  mid_admin: ['read', 'apply', 'download'],
+  admin: ['read', 'download'],
+};
 
+const ADMIN_MEMBERS_ACTIONS: Record<AdminRole, MenuAction[]> = {
+  super_admin: ['read', 'create', 'update', 'delete', 'status'],
+  mid_admin: ['read', 'create', 'update', 'status'],
+  admin: ['read', 'create', 'update', 'status'],
+};
+
+/**
+ * 관리자 영역 기본 메뉴(백엔드 시드와 같은 key·경로·순서). '내 계정' 하위는 고정 메뉴라 actions가 비어 있다.
+ */
+export function adminMenusFor(role: AdminRole): MenuNode[] {
+  return [
+    group('admin_analysis', '분석', [
+      leaf('admin_dashboard', '대시보드', '/admin/dashboard', ['read']),
+      leaf('admin_bins', '수거함', '/admin/bins', ['read']),
+    ]),
+    group('admin_operations', '운영', [
+      leaf('admin_requests', '조치 요청 관리', '/admin/requests', ['read', 'status']),
+      leaf('admin_results', '전처리 결과 관리', '/admin/results', ADMIN_RESULTS_ACTIONS[role]),
+      leaf('admin_raw_data', '별도 데이터 관리', '/admin/raw-data', ['read']),
+    ]),
+    group('admin_system', '시스템', [
+      leaf('admin_members', '회원 관리', '/admin/members', ADMIN_MEMBERS_ACTIONS[role]),
+      leaf('admin_permissions', '권한·메뉴 관리', '/admin/permissions', ['read', 'update']),
+    ]),
+    group('admin_account', '내 계정', [
+      leaf('admin_my_profile', '내 정보', '/admin/me', []),
+      leaf('admin_my_password', '비밀번호 변경', '/admin/me/password', []),
+    ]),
+  ];
+}
+
+/** 최고관리자 기본 메뉴 */
+export const adminMenus: MenuNode[] = adminMenusFor('super_admin');
+
+/** 사용자 영역 기본 메뉴. 수거함의 create는 점검 요청 등록이다. */
 export const userMenus: MenuNode[] = [
-  group('user-analysis', '분석', [
-    leaf('user-dashboard', '대시보드', '/dashboard', ['read']),
-    leaf('user-bins', '수거함', '/bins', ['read', 'create']),
+  group('user_analysis', '분석', [
+    leaf('dashboard', '대시보드', '/dashboard', ['read']),
+    leaf('bins', '수거함', '/bins', ['read', 'create']),
   ]),
-  group('user-account', '내 계정', [
-    leaf('user-me', '내 정보', '/me', ['read', 'update']),
-    leaf('user-password', '비밀번호 변경', '/me/password', ['update']),
+  group('user_account', '내 계정', [
+    leaf('my_profile', '내 정보', '/me', []),
+    leaf('my_password', '비밀번호 변경', '/me/password', []),
   ]),
 ];
 
 export function defaultMenusFor(role: Role): MenuNode[] {
-  return role === 'user' ? userMenus : adminMenus;
+  return isAdminRole(role) ? adminMenusFor(role) : userMenus;
 }

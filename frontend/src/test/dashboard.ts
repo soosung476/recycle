@@ -116,10 +116,13 @@ export function sectionByTitle(name: string): HTMLElement {
   return screen.getByRole('region', { name });
 }
 
-/** 표의 본문 행을 [행 머리글, 셀...] 글자 배열로 */
+/**
+ * 표의 본문 행을 [행 머리글, 값 셀...] 글자 배열로. 행 동작 칸(S4 '수거함 목록 보기' 버튼,
+ * `data-table__action`)은 값이 아니므로 뺀다.
+ */
 export function tableRows(table: HTMLElement): string[][] {
   return Array.from(table.querySelectorAll('tbody tr'), (row) =>
-    Array.from(row.querySelectorAll('th, td'), (cell) => cell.textContent ?? ''),
+    Array.from(row.querySelectorAll('th, td:not(.data-table__action)'), (cell) => cell.textContent ?? ''),
   );
 }
 

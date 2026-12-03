@@ -9,11 +9,13 @@ import {
 import { api } from '../api/api';
 import { registerAuthListeners } from '../features/auth/authListeners';
 import { authReducer } from '../features/auth/authSlice';
+import { binsReducer } from '../features/bins/binsSlice';
 import { dashboardReducer } from '../features/dashboard/dashboardSlice';
 
 const rootReducer = combineReducers({
   auth: authReducer,
   dashboard: dashboardReducer,
+  bins: binsReducer,
   [api.reducerPath]: api.reducer,
 });
 

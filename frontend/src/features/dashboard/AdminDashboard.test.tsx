@@ -159,9 +159,9 @@ describe('관리자 대시보드(AC-4, mock-superadmin)', () => {
     expect(adminCalls.filters).toBeGreaterThanOrEqual(1);
     expect(adminCalls.summary).toBeGreaterThanOrEqual(1);
     await expect.poll(() => dashboardCalls('admin').binHourly).toBeGreaterThanOrEqual(1);
+    // 선택 기간과 기본 비교 기간(같은 조건의 다른 기간) summary는 동시에 보내므로 기록 순서는 보지 않는다.
     expect(summaryBodies('admin')).toContainEqual({ period_start: DEFAULT_PERIOD, zone_id: null });
-    expect(summaryBodies('admin')[0]).toEqual({ period_start: DEFAULT_PERIOD, zone_id: null });
-    // 나머지 summary는 기본 비교 기간(같은 조건의 다른 기간)이다.
+    // 그 밖의 summary는 기본 비교 기간뿐이다.
     expect(new Set(summaryBodies('admin').map((body) => JSON.stringify(body)))).toEqual(
       new Set([
         JSON.stringify({ period_start: DEFAULT_PERIOD, zone_id: null }),

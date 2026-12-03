@@ -314,7 +314,7 @@ describe('403 처리(G7)', () => {
     server.use(forbiddenProbeHandler);
     const store = await signedInStore();
     expect(mockDb.callCount('permissions')).toBe(1);
-    const reducedMenus = adminMenus.filter((menu) => menu.key !== 'admin-system');
+    const reducedMenus = adminMenus.filter((menu) => menu.key !== 'admin_system');
     mockDb.setMenus('super_admin', reducedMenus);
 
     const result = await store.dispatch(probeApi.endpoints.probe.initiate('a'));

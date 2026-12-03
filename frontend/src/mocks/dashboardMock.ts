@@ -40,7 +40,7 @@ const NOT_ON_THE_HOUR_MESSAGE = '기간 시작 시각은 정시(00분 00초)로 
 const ZONE_OUT_OF_SCOPE_MESSAGE = '조회할 수 없는 구역입니다.';
 const BIN_OUT_OF_SCOPE_MESSAGE = '조회할 수 없는 수거함입니다.';
 
-function badRequest<T>(code: string, message: string, field: string): MockDashboardOutcome<T> {
+export function badRequest<T>(code: string, message: string, field: string): MockDashboardOutcome<T> {
   return { ok: false, status: 400, body: { code, message, field } };
 }
 
@@ -51,13 +51,13 @@ export function scopeZonesFor(account: MockAccount): DashboardZone[] {
   return mockZones.filter((zone) => assigned.has(zone.zone_id));
 }
 
-function field(body: unknown, key: string): unknown {
+export function field(body: unknown, key: string): unknown {
   if (typeof body !== 'object' || body === null) return undefined;
   return (body as Record<string, unknown>)[key];
 }
 
 /** period_start 검사: 형식·달력 날짜가 틀리면 INVALID_DATETIME, 정시가 아니면 VALIDATION_ERROR */
-function checkPeriodStart(value: unknown): MockDashboardOutcome<string> {
+export function checkPeriodStart(value: unknown): MockDashboardOutcome<string> {
   if (typeof value !== 'string' || parseKst(value) === null) {
     return badRequest('INVALID_DATETIME', INVALID_DATETIME_MESSAGE, 'period_start');
   }
@@ -67,11 +67,11 @@ function checkPeriodStart(value: unknown): MockDashboardOutcome<string> {
   return { ok: true, data: value };
 }
 
-function periodEndOf(periodStart: string): string {
+export function periodEndOf(periodStart: string): string {
   return formatKst((parseKst(periodStart) ?? 0) + MOCK_PERIOD_HOURS * HOUR_MS);
 }
 
-function resultSetOf(periodStart: string): MockResultSet | undefined {
+export function resultSetOf(periodStart: string): MockResultSet | undefined {
   return mockResultSets.find((set) => set.period_start === periodStart);
 }
 

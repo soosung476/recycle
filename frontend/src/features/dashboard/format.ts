@@ -3,6 +3,7 @@
  * - 건수·개수: 천 단위 쉼표(1,234)
  * - 적재율·비율: 소수 1자리와 %(12.3%, 80.0%)
  * - 차이: 부호(+12, -5, 0)
+ * - 초과 폭(적재율 − 경보 기준): 부호·소수 1자리·%p(+12.3%p, -4.0%p, 0.0%p)
  * - 값이 없으면(null) '—'. 0으로 바꾸지 않는다.
  * - 이름이 겹치는 구역은 '이름 · 구역ID'
  * - 기간 종료 시각 = 기간 시작 + 12시간(KST, dayjs)
@@ -48,6 +49,18 @@ export function formatSignedCount(value: number | null | undefined): string {
   return value > 0 ? `+${formatCount(value)}` : formatCount(value);
 }
 
+/**
+ * 초과 폭(적재율 − 경보 기준, 퍼센트포인트): 12.34 → '+12.3%p', -4 → '-4.0%p', 0 → '0.0%p', null → '—'.
+ * 반올림해서 0.0이 되면 부호를 붙이지 않는다.
+ */
+export function formatExcessPct(value: number | null | undefined): string {
+  if (!isNumber(value)) return NO_VALUE;
+  const magnitude = percentFormatter.format(Math.abs(value));
+  const zero = percentFormatter.format(0);
+  if (magnitude === zero) return `${zero}%p`;
+  return `${value > 0 ? '+' : '-'}${magnitude}%p`;
+}
+
 export interface ZoneLike {
   zone_id: string;
   zone_name: string;
@@ -68,6 +81,11 @@ export function zoneDisplayNames(zones: readonly ZoneLike[]): Map<string, string
     names.set(zone.zone_id, duplicated ? `${zone.zone_name} · ${zone.zone_id}` : zone.zone_name);
   }
   return names;
+}
+
+/** 수거함 표시: '이름 (ID)' */
+export function binLabel(bin: { bin_id: string; bin_name: string }): string {
+  return `${bin.bin_name} (${bin.bin_id})`;
 }
 
 /** 표시명 목록에 없는 구역(계약 밖 값)은 이름 · ID로 구분해 보인다. */

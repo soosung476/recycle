@@ -12,9 +12,10 @@ import {
 import { FormSelectField } from '../../components/form/FormSelectField';
 import { DASHBOARD_MESSAGES } from './dashboardMessages';
 import type { DashboardConditions } from './dashboardSlice';
-import { formatMinute, splitPeriodStart, toPeriodStart, zoneLabel } from './format';
+import { splitPeriodStart, toPeriodStart, zoneLabel } from './format';
 import { checkPeriodDraft, type PeriodDraft } from './periodDraft';
 import { PeriodStartInputs } from './PeriodStartInputs';
+import { QuickPeriods } from './QuickPeriods';
 
 const QUERY_FIELDS = ['period_start', 'zone_id'] as const;
 type QueryField = (typeof QUERY_FIELDS)[number];
@@ -43,7 +44,6 @@ export function QueryConditionsCard({
 }: QueryConditionsCardProps) {
   const idPrefix = useId();
   const titleId = `${idPrefix}-title`;
-  const quickId = `${idPrefix}-quick`;
   const [period, setPeriod] = useState<PeriodDraft>(() => splitPeriodStart(conditions.periodStart));
   const [zone, setZone] = useState(conditions.zoneId ?? '');
   const [clientErrors, setClientErrors] = useState<FieldErrors<QueryField> | null>(null);
@@ -107,24 +107,7 @@ export function QueryConditionsCard({
           </button>
         </div>
       </form>
-      {periods.length > 0 && (
-        <div className="quick-periods" role="group" aria-labelledby={quickId}>
-          <span id={quickId} className="quick-periods__label">
-            반영된 기간 빠른 선택
-          </span>
-          {periods.map((item) => (
-            <button
-              key={item.period_start}
-              type="button"
-              className="button button--secondary button--small"
-              aria-pressed={draftStart === item.period_start}
-              onClick={() => choosePeriod(item.period_start)}
-            >
-              {formatMinute(item.period_start)} ~ {formatMinute(item.period_end)}
-            </button>
-          ))}
-        </div>
-      )}
+      <QuickPeriods periods={periods} selectedPeriodStart={draftStart} onChoose={choosePeriod} />
     </section>
   );
 }

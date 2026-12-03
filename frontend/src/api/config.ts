@@ -43,3 +43,22 @@ export const DASHBOARD_PATHS = {
     binHourly: '/api/v1/admin/dashboard/bin-hourly',
   },
 } as const;
+
+/** 수거함 목록·상세 API(S4). 영역마다 경로만 다르고 요청·응답 형태는 같다. 점검 요청 등록은 사용자만 */
+export const BIN_PATHS = {
+  /** 사용자: 담당 구역만 */
+  user: {
+    filters: '/api/v1/bins/filters',
+    list: '/api/v1/bins/list',
+    detail: '/api/v1/bins/detail',
+  },
+  /** 관리자: 전체 */
+  admin: {
+    filters: '/api/v1/admin/bins/filters',
+    list: '/api/v1/admin/bins/list',
+    detail: '/api/v1/admin/bins/detail',
+  },
+} as const;
+
+/** 점검 요청 등록(사용자 영역, 수거함 메뉴 create) */
+export const INSPECTION_REQUESTS_PATH = '/api/v1/bins/inspection-requests';
