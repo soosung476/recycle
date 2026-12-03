@@ -57,6 +57,9 @@ class ErrorCode(StrEnum):
     ACTION_NOT_AVAILABLE = "ACTION_NOT_AVAILABLE"
     INVALID_DELEGATION = "INVALID_DELEGATION"
     DUPLICATE_DELEGATION = "DUPLICATE_DELEGATION"
+    # 관리자 회원 관리(스토리 ④)
+    LAST_SUPER_ADMIN = "LAST_SUPER_ADMIN"
+    ROLE_NOT_ASSIGNABLE = "ROLE_NOT_ASSIGNABLE"
 
 
 @dataclass(frozen=True)
@@ -110,6 +113,12 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
         400, "위임은 사용자가 아닌 역할에, 그 역할보다 낮은 역할을 대상으로만 줄 수 있습니다."
     ),
     ErrorCode.DUPLICATE_DELEGATION: ErrorSpec(409, "같은 위임이 이미 있습니다."),
+    # 마지막 활성 최고관리자의 비활성화·삭제·역할 변경(명세 7.1 '최초 최고관리자', K7)
+    ErrorCode.LAST_SUPER_ADMIN: ErrorSpec(
+        409, "마지막 활성 최고관리자는 비활성화·삭제하거나 역할을 바꿀 수 없습니다."
+    ),
+    # 최고관리자 역할은 누구에게도 부여하지 않는다(K7)
+    ErrorCode.ROLE_NOT_ASSIGNABLE: ErrorSpec(400, "최고관리자 역할은 부여할 수 없습니다."),
 }
 
 

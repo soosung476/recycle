@@ -38,10 +38,19 @@ class RegistrationSource(StrEnum):
 
 
 class MemberAction(StrEnum):
-    """회원 이력(E4)의 작업 종류."""
+    """회원 이력(E4)의 작업 종류. API(`MemberHistoryAction`)에는 소문자 값으로 나간다."""
 
+    # 본인·콘솔 작업(스토리 ②)
     SIGNUP = "SIGNUP"
     CREATE_SUPER_ADMIN = "CREATE_SUPER_ADMIN"
     UPDATE_PROFILE = "UPDATE_PROFILE"
     CHANGE_PASSWORD = "CHANGE_PASSWORD"
     CHANGE_TEMPORARY_PASSWORD = "CHANGE_TEMPORARY_PASSWORD"
+    # 관리자 회원 관리(스토리 ④): 작업자는 요청한 관리자
+    ADMIN_CREATE = "ADMIN_CREATE"  # 신규 등록
+    ADMIN_UPDATE_PROFILE = "ADMIN_UPDATE_PROFILE"  # 정보 수정(바뀐 항목 이름만)
+    ACTIVATE = "ACTIVATE"  # 상태 변경: 활성화
+    DEACTIVATE = "DEACTIVATE"  # 상태 변경: 비활성화
+    CHANGE_ROLE = "CHANGE_ROLE"  # 역할 변경(바뀐 항목에 `role:<이전 코드>-><새 코드>`)
+    DELETE = "DELETE"  # 소프트 삭제
+    ISSUE_TEMPORARY_PASSWORD = "ISSUE_TEMPORARY_PASSWORD"  # 임시 비밀번호 발급(값은 남기지 않음)

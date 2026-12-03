@@ -6,6 +6,7 @@
 
 import uuid
 from collections.abc import Iterable
+from datetime import datetime
 
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session, lazyload
@@ -36,6 +37,37 @@ def add_role(db: Session, role: Role) -> None:
 def get_member(db: Session, member_id: uuid.UUID) -> Member | None:
     query = select(Member).where(Member.id == member_id).execution_options(populate_existing=True)
     return db.scalar(query)
+
+
+def get_member_for_update(db: Session, member_id: uuid.UUID) -> Member | None:
+    """회원 행만 잠그고 최신 값을 읽는다(삭제 표시한 회원도 찾음).
+
+    역할은 JOIN하지 않는다(역할 행까지 잠그면 같은 역할의 가입·로그인이 줄을 선다). `member.role`은
+    처음 쓸 때 잠그지 않는 조회로 읽는다.
+    """
+    query = (
+        select(Member)
+        .where(Member.id == member_id)
+        .options(lazyload(Member.role))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return db.scalar(query)
+
+
+def count_active_super_admins(db: Session) -> int:
+    """삭제되지 않은 활성 최고관리자 수."""
+    query = (
+        select(func.count())
+        .select_from(Member)
+        .join(Member.role)
+        .where(
+            Role.code == RoleCode.SUPER_ADMIN.value,
+            Member.is_active.is_(True),
+            Member.deleted_at.is_(None),
+        )
+    )
+    return int(db.scalar(query) or 0)
 
 
 def get_member_by_login_id(
@@ -88,7 +120,9 @@ def add_history(
     actor_member_id: uuid.UUID | None,
     action: str,
     changed_fields: Iterable[str] = (),
+    created_at: datetime | None = None,
 ) -> MemberHistory:
+    """`created_at`을 빼면 지금 시각(KST)으로 남긴다."""
     fields = ",".join(changed_fields) or None
     history = MemberHistory(
         member_id=member_id,
@@ -96,5 +130,7 @@ def add_history(
         action=action,
         changed_fields=fields,
     )
+    if created_at is not None:
+        history.created_at = created_at
     db.add(history)
     return history

@@ -207,6 +207,36 @@ uv run ruff format --check .
 - 위임 규칙: 위임받는 역할은 요청자보다 낮고 `user`가 아니며 대상 역할은 위임받는 역할보다 낮아야 합니다(400 `INVALID_DELEGATION`, 요청자보다 높거나 같은 역할에 위임은 403). 최고관리자는 그 안에서 자유롭게, 중간관리자는 자기 위임 범위 안에서만 일반 관리자에게 위임합니다. 일반 관리자는 위임을 만들거나 바꿀 수 없습니다(403). 같은 위임은 하나만(409 `DUPLICATE_DELEGATION`).
 - 이력: 권한 부여·회수, 메뉴 설정 변경, 위임 생성·변경마다 1건(변경자·시각·대상 역할·메뉴·범위·부여 여부·변경 전후 값)을 남깁니다.
 
+### 관리자 회원 관리
+
+회원 관리 메뉴(`admin_members`) API입니다. 관리자 3역할만 쓰고(`user`는 403), 각 API는 아래 기능 실행권을 매 요청 확인합니다(없으면 403 `FORBIDDEN`, 미인증 401). 기본 시드에서 삭제(`delete`)는 최고관리자만 가집니다.
+
+| API | 기능 | 설명 |
+|---|---|---|
+| `POST /api/v1/admin/members/search` | read | 검색 `{keyword?, role?, status?, page, size}` -> `{items, total, page, size}`. `keyword`는 앞뒤 공백을 지운 뒤 아이디·표시 이름 부분 일치(대소문자 무시, `%`·`_`는 글자 그대로), `role`은 `super_admin`·`mid_admin`·`admin`·`user`, `status`는 `active`·`inactive`, 조건은 함께 적용(AND). 삭제된 회원은 빠지고 가입일 최신순. 항목 `{id, login_id, display_name, email, phone, role, status, registered_via, created_at, manageable}`의 이메일·휴대전화는 **가린 값**입니다(O2): 이메일은 로컬부 앞 2글자(로컬부가 2자 이하면 1글자) + `***` + 도메인(`al***@example.com`, `a***@x.io`), 휴대전화는 앞 3자리·뒤 4자리만(`010****5678`), 없으면 `null` |
+| `GET /api/v1/admin/members/{member_id}` | read | 상세 `{id, login_id, display_name, email, phone, role, status, registered_via, created_at, updated_at, must_change_password, locked, manageable}`(이메일·휴대전화 전체 값, `locked`는 지금 로그인 잠금 중인지). 없거나 삭제된 회원 404 `NOT_FOUND`, 형식이 틀린 ID 400(`field: member_id`) |
+| `POST /api/v1/admin/members` | create | 신규 등록 `{login_id, display_name, email, phone, password, password_confirm}` -> 201 상세. 가입과 같은 정규화·검증(400·`field`)과 중복 409(`DUPLICATE_LOGIN_ID`·`DUPLICATE_EMAIL`). 역할 `user`·등록 경로 `admin`·활성으로 만들고, 등록된 회원은 사용자 로그인을 씁니다 |
+| `PATCH /api/v1/admin/members/{member_id}` | update | 정보 수정 `{display_name?, email?, phone?}`(보낸 항목만, `phone`이 `null`·빈 값이면 삭제) -> 200 상세. 내 정보 수정과 같은 검증, 다른 회원의 이메일 409 `DUPLICATE_EMAIL`, 그 밖의 필드 400 |
+| `PUT /api/v1/admin/members/{member_id}/status` | status | `{status: active\|inactive}` -> 200 상세. 비활성화하면 그 회원의 모든 로그인(토큰 묶음)을 폐기해 남은 액세스·리프레시 토큰이 다음 요청부터 401이고 로그인도 401 `INVALID_CREDENTIALS`입니다. 다시 활성화하면 로그인할 수 있습니다. 같은 상태면 변경·이력 없이 200 |
+| `PUT /api/v1/admin/members/{member_id}/role` | update | `{role}` -> 200 상세. 현재 역할과 새 역할이 모두 요청자보다 낮아야 하고(아니면 403), `super_admin`은 누구에게도 줄 수 없습니다(400 `ROLE_NOT_ASSIGNABLE`, K7). 계정당 역할 하나(G9)이고, 로그인은 유지된 채 다음 요청부터 새 역할의 메뉴·권한이 적용됩니다(A13). 같은 역할이면 변경·이력 없이 200 |
+| `DELETE /api/v1/admin/members/{member_id}` | delete | 소프트 삭제(`deleted_at`만 표시, E2·K5) -> 204. 모든 로그인을 폐기하고, 이후 상세·변경은 404, 검색에서 빠지며 로그인은 401 `INVALID_CREDENTIALS`입니다. 다시 삭제하면 404 |
+| `POST /api/v1/admin/members/{member_id}/temporary-password` | update | 임시 비밀번호 발급(A15) -> 200 `{temporary_password}`(16자, 헷갈리는 `0`·`O`·`o`·`1`·`l`·`I` 없음, `Cache-Control: no-store`). **한 번만** 보여 주며 DB에는 Argon2id 해시만 저장하고 이력·로그에도 남기지 않습니다. 변경 필요 표시를 켜고 로그인 잠금(실패 수·잠금 시각)을 풀어 줍니다. 그 회원은 임시 비밀번호로 로그인한 뒤 `PUT /api/v1/me/password/temporary`로 바꿔야 다른 API를 씁니다(기존 로그인도 다음 요청부터 같은 제한) |
+| `POST /api/v1/admin/members/{member_id}/history` | read | 회원 이력 `{page, size}` -> 최신순 `{items, total, page, size}`. 항목 `{id, action, changed_fields, previous_role, new_role, changed_by_login_id, changed_by_display_name, changed_at}`. 삭제된 회원의 이력도 조회합니다(없는 ID는 404) |
+
+- **관리 가능 대상**(위임 범위, 명세 5절 역할표): 바꾸는 API(정보 수정·상태 변경·역할 변경·삭제·임시 비밀번호 발급)는 대상 회원의 역할이 요청자 역할보다 낮을 때만 됩니다.
+
+  | 요청자 | 바꿀 수 있는 회원 |
+  |---|---|
+  | 최고관리자 | 중간관리자·일반 관리자·사용자 |
+  | 중간관리자 | 일반 관리자·사용자 |
+  | 일반 관리자 | 사용자 |
+
+  동급·상위 회원과 본인은 403이며 아무것도 저장하지 않습니다(본인 정보는 `/api/v1/me`에서 바꿉니다). 조회(검색·상세·이력)는 read 권한만 있으면 모든 회원을 보고, 항목의 `manageable`이 요청자가 그 회원을 바꿀 수 있는지 알려 줍니다.
+- **마지막 활성 최고관리자**(명세 7.1 '최초 최고관리자', K7): 대상이 마지막 활성(삭제되지 않은) 최고관리자이면 비활성화·삭제·역할 변경은 요청자와 무관하게 409 `LAST_SUPER_ADMIN`입니다(관리 가능 대상 검사보다 먼저). 이 세 변경은 같은 트랜잭션에서 최고관리자 역할 행을 잠그고(SELECT … FOR UPDATE) 활성 인원을 센 뒤 바꾸므로, 동시에 와도 활성 최고관리자가 0명이 되지 않습니다.
+- 검사 순서: 없거나 삭제된 회원 404 -> 마지막 활성 최고관리자 409 -> 관리 가능 대상 403 -> 같은 값이면 변경 없이 200.
+- **삭제한 회원의 아이디·이메일은 다시 쓸 수 없습니다.** 소프트 삭제라 행이 남고, 아이디·이메일(HMAC) 고유 제약이 그대로 걸리므로 같은 아이디·이메일로 가입·등록하면 409입니다.
+- 이력(E4): 등록(`admin_create`), 정보 수정(`admin_update_profile`), 활성화·비활성화(`activate`·`deactivate`), 역할 변경(`change_role`), 삭제(`delete`), 임시 비밀번호 발급(`issue_temporary_password`)마다 대상·작업자·작업 종류·바뀐 항목 이름·시각을 1건 남깁니다. 이메일·휴대전화·비밀번호 값은 남기지 않고, 역할 변경만 이전·새 역할(DB에는 `role:USER->ADMIN`)을 남깁니다. 본인 작업(`signup`·`update_profile`·`change_password`·`change_temporary_password`)과 콘솔 시드(`create_super_admin`, 작업자 없음)도 같은 이력에 보입니다.
+
 ### API 공통 계약
 
 - 오류 응답: `{"code": "...", "message": "..."}`, 고칠 수 있는 오류에는 `field` 또는 `row`가 붙습니다. 입력 검증 실패는 422가 아니라 **400**입니다. 서버 내부 오류는 `{"code": "INTERNAL_ERROR", "message": "...", "trace_id": "..."}`만 줍니다. 오류 코드표는 `backend/app/core/errors.py`의 `ERROR_CATALOG`입니다.
@@ -231,7 +261,8 @@ backend/
 │   ├── auth/              # 가입·사용자/관리자 로그인·토큰 쿠키·로그아웃·인증 의존성
 │   ├── members/           # 역할·회원·회원 이력 모델, 입력 규칙, 회원 생성, API 표현 값
 │   ├── me/                # 내 정보 조회·수정, 비밀번호 변경, 임시 비밀번호 변경
-│   └── permissions/       # 메뉴·권한 카탈로그, require_permission, 권한·메뉴·위임·이력 API
+│   ├── permissions/       # 메뉴·권한 카탈로그, require_permission, 권한·메뉴·위임·이력 API
+│   └── admin_members/     # 관리자 회원 관리: 검색·상세·등록·수정·상태·역할·삭제·임시 비밀번호·이력
 ├── alembic/               # 마이그레이션
 ├── scripts/               # init_env.py(.env 생성), setup_local_db.py(DB·계정 준비)
 └── tests/                 # pytest + TestClient (conftest.py에 client·db_session 픽스처)

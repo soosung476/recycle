@@ -10,6 +10,7 @@
 
 from fastapi import APIRouter, Depends
 
+from app.admin_members.router import router as admin_members_router
 from app.auth.router import admin_router as admin_auth_router
 from app.auth.router import router as auth_router
 from app.core.errors import error_responses
@@ -26,6 +27,7 @@ ADMIN_PREFIX = "/admin"
 admin_protected_router = APIRouter(dependencies=[Depends(require_admin_role)])
 admin_protected_router.include_router(admin_permissions_router)
 admin_protected_router.include_router(admin_menus_router)
+admin_protected_router.include_router(admin_members_router)
 
 admin_router = APIRouter(prefix=ADMIN_PREFIX)
 admin_router.include_router(admin_auth_router)
