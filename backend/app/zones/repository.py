@@ -7,6 +7,7 @@ zone_id 하나에 한 줄).
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -43,6 +44,26 @@ def existing_zone_ids(db: Session, zone_ids: Iterable[str]) -> set[str]:
         return set()
     query = select(RawBin.zone_id).where(RawBin.zone_id.in_(wanted)).distinct()
     return set(db.scalars(query))
+
+
+@dataclass(frozen=True)
+class BinRow:
+    """raw_bins의 수거함 1개(기준 정보)."""
+
+    bin_id: str
+    bin_name: str
+    zone_id: str
+    zone_name: str
+    threshold_pct: Decimal
+
+
+def find_bin(db: Session, bin_id: str) -> BinRow | None:
+    """bin_id가 정확히 같은(대소문자 구분) 수거함. 없으면 None."""
+    query = select(
+        RawBin.bin_id, RawBin.bin_name, RawBin.zone_id, RawBin.zone_name, RawBin.threshold_pct
+    ).where(RawBin.bin_id == bin_id)
+    row = db.execute(query).first()
+    return None if row is None else BinRow(*row)
 
 
 def member_zone_rows(db: Session, member_id: uuid.UUID) -> list[MemberZone]:

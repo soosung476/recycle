@@ -339,6 +339,41 @@ uv run ruff format --check .
 
 **샘플 파일로 확인**: 11/28 XLSX 두 파일 묶음을 반영하면 outcome `applied`, 최신 상태 120행(미확인 12행, 초과 10행)·시간대 344행이 생깁니다. 같은 기간의 CSV 두 파일로 새 묶음을 만들면 두 칸의 `same_as_active`가 true이고, 반영하면 `already_applied`로 행은 그대로 두고 현재 파일명만 CSV로 바뀝니다. 11/29 묶음을 반영하면 그 기간에 120·306행이 생기고 11/28 결과는 그대로입니다.
 
+### 대시보드
+
+반영된 **현재 결과**(`result_active_periods`·`result_bin_latest`·`result_bin_hourly`)만 읽어 KPI 2개, 구역별 상세, 차트 2개(구역별 초과 건수, 선택 수거함의 시간대별 평균 적재율)의 데이터를 줍니다(명세 4절·7.4절·7.5절). 원본 CSV 테이블은 읽지 않습니다. 사용자 경로와 관리자 경로의 요청·응답 형태는 같고 **데이터 범위만** 다릅니다(K6).
+
+| API | 권한 | 설명 |
+|---|---|---|
+| `GET /api/v1/dashboard/filters` | `user` 역할, dashboard read | 필터(아래). 관리자 역할은 403(사용자 영역 메뉴) |
+| `POST /api/v1/dashboard/summary` | `user` 역할, dashboard read | 요약 `{period_start, zone_id?}` |
+| `POST /api/v1/dashboard/bin-hourly` | `user` 역할, dashboard read | 선택 수거함 차트 `{period_start, bin_id}` |
+| `GET /api/v1/admin/dashboard/filters` | 관리자 3역할, admin_dashboard read | 필터. `user`는 403 |
+| `POST /api/v1/admin/dashboard/summary` | 관리자 3역할, admin_dashboard read | 요약 |
+| `POST /api/v1/admin/dashboard/bin-hourly` | 관리자 3역할, admin_dashboard read | 선택 수거함 차트 |
+
+- **데이터 범위**: 관리자는 전체, 사용자는 배정된 담당 구역만입니다. 범위는 매 요청 `app.zones.service.get_zone_scope`로 DB에서 읽으므로(K10) 배정을 바꾸면 다음 요청부터 바로 반영됩니다. 사용자 응답에는 담당 밖 구역·수거함 정보가 들어가지 않습니다. 담당 구역이 없는 사용자는 filters `zones: []`, summary `result: null`입니다(화면은 '담당 구역이 없습니다'). 범위 조건·입력 검사는 `app/zones/scope.py`(`zone_condition`·`scoped_zones`·`require_zone`·`require_bin`), 기간 본문은 `app/results/period.py`(`PeriodStartRequest`)에 두어 수거함 목록·상세(⑦-2)가 같이 씁니다.
+- **기간**(7.3절): 본문은 `period_start` 하나(KST `YYYY-MM-DD HH:mm:ss`, 정시)이고 `period_end = period_start + 12시간`을 서버가 계산합니다. 형식 위반(`T` 구분자·날짜만·null 등)은 400 `INVALID_DATETIME`, 정시가 아니거나 `period_end`가 날짜 범위를 넘으면(`9999-12-31 12:00:00` 이후, 가장 늦은 시작은 `9999-12-31 11:00:00`) 400 `VALIDATION_ERROR`(모두 `field: period_start`). 그 기간의 현재 결과 행만 씁니다.
+- **filters** -> `{scope: "all"|"assigned", zones: [{zone_id, zone_name}], periods: [{period_start, period_end, uploaded_at}], default_period_start}`. `zones`는 관리자면 raw_bins의 전체 구역, 사용자면 담당 구역(이름은 raw_bins, zone_id 순). `periods`는 현재 결과가 있는 기간(시작 최신순, `uploaded_at`은 그 기간 현재 두 파일의 업로드 시각 중 늦은 값). `default_period_start`(첫 화면 기본 기간, R3)는 **가장 최근에 반영한** 기간(`applied_at`이 가장 늦은, 같으면 `period_start`가 늦은 기간)이고 현재 결과가 없으면 null입니다. 예: 11/28 -> 11/29 순서로 반영하면 11/29, 그 뒤 11/28을 다른 내용으로 다시 반영하면 11/28.
+- **summary** `{period_start, zone_id: string|null}` -> `{period_start, period_end, result}`. `result`는 null(범위와 `zone_id` 조건의 최신 상태 행이 없음, 현재 결과가 없는 기간 포함) 또는 `{files: [{result_type, file_name, uploaded_at}](bin_latest, bin_hourly 순, 그 기간 현재 파일), bin_count, over_bin_count, unknown_bin_count, measurement_count, over_count, over_rate_pct, zones: [{zone_id, zone_name, 같은 지표}](zone_id 순), bins: [{bin_id, bin_name, zone_id, zone_name, threshold_pct}](zone_id -> bin_id 순)}`입니다. `zones`는 범위 안 최신 상태·시간대 집계 행이 있는 구역이고 구역 합계가 전체 값과 같습니다. `zones`·`bins`의 이름·경보 기준은 그 기간 결과 행의 값입니다. `zone_id`는 정확히 일치(앞뒤 공백 제거, null·빈 값은 범위 전체)이고 raw_bins에 없거나 사용자의 담당 구역이 아니면 400 `VALIDATION_ERROR`(`field: zone_id`, 두 경우 같은 응답)입니다. **기간 비교**는 화면이 summary를 두 기간으로 두 번 불러 계산합니다(별도 API 없음).
+- **bin-hourly** `{period_start, bin_id}` -> `{period_start, period_end, bin: {bin_id, bin_name, zone_id, zone_name, threshold_pct}, points: [{hour_start, measurement_count, over_count, avg_fill_pct}]}`. `bin`은 raw_bins(master)의 값, `points`는 그 기간 현재 시간대 집계 행(hour_start 순)입니다. 관측이 없는 시간대는 행이 없고(0으로 채우지 않음), 현재 결과가 없는 기간은 `points: []`입니다. `bin_id`는 정확히 일치이고 raw_bins에 없거나 담당 구역 밖이면 400 `VALIDATION_ERROR`(`field: bin_id`, 두 경우 같은 응답)입니다.
+- 수치는 JSON 숫자(DECIMAL도 문자열이 아님), 빈값은 null, 시각은 KST 문자열입니다. 알 수 없는 필드는 400입니다.
+
+**지표 정의**(명세 4절·7.5절, 범위와 `zone_id` 조건 안의 행)
+
+| 지표 | 정의 |
+|---|---|
+| `bin_count` | 최신 상태(`bin_latest`) 행 수 |
+| `over_bin_count` | **KPI 1** · 현재 경보 기준을 넘은 수거함 수 = `is_over_threshold = 1`인 행 수(초과로 표시된 수거함만) |
+| `unknown_bin_count` | 미확인 수거함 수 = `is_over_threshold`가 비어 있는 행 수. 미확인은 0이나 정상으로 세지 않습니다 |
+| `measurement_count` | 유효 관측 건수 = 시간대 집계(`bin_hourly`)의 `measurement_count` 합 |
+| `over_count` | **KPI 2** · 기간 내 초과 관측 건수 = `bin_hourly`의 `over_count` 합 |
+| `over_rate_pct` | 초과 관측률 = `over_count / measurement_count × 100`(반올림하지 않음, 표시 자릿수는 화면). `measurement_count`가 0이면 null |
+
+KPI 1(수거함 수, 최신 상태)과 KPI 2(관측 건수, 기간 내 전체)는 단위가 다르므로 화면에서 따로 표시합니다.
+
+**샘플 파일로 확인**: master를 적재하고 11/28·11/29 묶음을 반영하면 관리자 filters는 구역 15개, 기간 2개(11/29 먼저)입니다. 11/28 summary(zone_id null)는 `bin_count` 120, `over_bin_count` 10, `unknown_bin_count` 12, `measurement_count` 393, `over_count` 21(초과 관측률 약 5.34%)이고, 11/29는 120·9·13·343·30입니다. 11/28 `B004`의 bin-hourly는 01·02·09시 3개 점, 경보 기준 90입니다.
+
 ### API 공통 계약
 
 - 오류 응답: `{"code": "...", "message": "..."}`, 고칠 수 있는 오류에는 `field` 또는 `row`가 붙습니다. 입력 검증 실패는 422가 아니라 **400**입니다. 서버 내부 오류는 `{"code": "INTERNAL_ERROR", "message": "...", "trace_id": "..."}`만 줍니다. 오류 코드표는 `backend/app/core/errors.py`의 `ERROR_CATALOG`입니다.
@@ -366,8 +401,9 @@ backend/
 │   ├── permissions/       # 메뉴·권한 카탈로그, require_permission, 권한·메뉴·위임·이력 API
 │   ├── admin_members/     # 관리자 회원 관리: 검색·상세·등록·수정·상태·역할·삭제·임시 비밀번호·이력·담당 구역
 │   ├── raw_data/          # 원본 CSV 적재(loader)·적재 기록·별도 데이터 관리 조회 API
-│   ├── results/           # 전처리 결과: 파일 읽기(reader)·검사(validation)·대기 묶음·오류 행 CSV·만료 작업, 반영(apply)·현재 결과 조회(current)·이전 파일 삭제 작업
-│   └── zones/             # 구역 목록, 회원-구역 테이블, 담당 구역 범위(get_zone_scope)
+│   ├── results/           # 전처리 결과: 파일 읽기(reader)·검사(validation)·대기 묶음·오류 행 CSV·만료 작업, 반영(apply)·현재 결과 조회(current)·이전 파일 삭제 작업, 조회 기간 본문(period)
+│   ├── dashboard/         # 대시보드: 필터·요약(KPI·구역별 값)·선택 수거함 시간대 차트(사용자 담당 구역·관리자 전체)
+│   └── zones/             # 구역 목록, 회원-구역 테이블, 담당 구역 범위(get_zone_scope)·범위 조건과 입력 검사(scope)
 ├── alembic/               # 마이그레이션
 ├── scripts/               # init_env.py(.env 생성), setup_local_db.py(DB·계정 준비)
 └── tests/                 # pytest + TestClient (conftest.py에 client·db_session 픽스처)
