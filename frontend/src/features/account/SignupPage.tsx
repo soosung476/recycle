@@ -28,8 +28,8 @@ const SECRET_FIELDS: readonly SignupField[] = ['password', 'password_confirm'];
 
 const SIGNUP_HINTS = {
   login_id: '영문·숫자·밑줄(_)·하이픈(-) 4~20자입니다. 대문자는 소문자로 저장되며 가입 뒤에는 바꿀 수 없습니다.',
-  display_name: '화면에 표시할 이름입니다.',
-  email: '예: name@example.com. 다른 계정이 쓰는 이메일은 쓸 수 없습니다.',
+  display_name: '화면에 표시할 이름입니다. 50자 이하입니다.',
+  email: '예: name@example.com. 영문 소문자로 저장하며, 다른 계정이 쓰는 이메일은 쓸 수 없습니다.',
   phone: '숫자 10~11자리입니다. 하이픈(-)을 넣어도 되고, 비워 두어도 됩니다.',
   password: '12~128자입니다. 문자 조합은 자유이며 공백도 그대로 씁니다.',
   password_confirm: '비밀번호를 한 번 더 입력해 주세요.',

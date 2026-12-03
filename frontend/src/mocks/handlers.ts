@@ -2,8 +2,15 @@
  * MSW 목 API 핸들러(임시 계약). 브라우저 워커와 테스트(msw/node)가 같은 핸들러를 쓴다.
  */
 import { http, HttpResponse } from 'msw';
-import { ACCOUNT_PATHS, API_BASE_URL, AUTH_PATHS } from '../api/config';
-import { isAdminRole, type ApiErrorBody, type LoginRequest, type Role } from '../api/types';
+import { ACCOUNT_PATHS, API_BASE_URL, AUTH_PATHS, DASHBOARD_PATHS } from '../api/config';
+import {
+  isAdminRole,
+  type ApiErrorBody,
+  type DashboardBinHourly,
+  type DashboardSummary,
+  type LoginRequest,
+  type Role,
+} from '../api/types';
 import {
   validatePasswordChange,
   validateProfileUpdate,
@@ -11,7 +18,14 @@ import {
   validateTemporaryPasswordChange,
 } from '../features/account/validation';
 import type { FieldErrors } from '../components/form/formErrors';
+import {
+  dashboardBinHourlyFor,
+  dashboardFiltersFor,
+  dashboardSummaryFor,
+  type MockDashboardOutcome,
+} from './dashboardMock';
 import { mockDb } from './db';
+import type { MockAccount } from './fixtures';
 
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
@@ -65,6 +79,62 @@ function loginHandler(path: string, callKey: string, allowRole: (role: Role) => 
     if (!account || !allowRole(account.user.role)) return invalidCredentials();
     return HttpResponse.json(mockDb.signIn(account));
   });
+}
+
+type DashboardArea = keyof typeof DASHBOARD_PATHS;
+
+/**
+ * 대시보드 호출 기록 키(mockDb.recordCall·callCount·requestBodies).
+ * 사용자 영역은 접두사 없이 `dashboard:<name>`, 관리자 영역은 `admin-dashboard:<name>`이다
+ * (예: `dashboard:bin-hourly`, `admin-dashboard:summary`). 테스트에서 호출을 직접 기록할 때도
+ * 문자열을 손으로 쓰지 말고 이 함수를 쓴다.
+ */
+export function dashboardCallKey(area: DashboardArea, name: 'filters' | 'summary' | 'bin-hourly') {
+  return `${area === 'admin' ? 'admin-dashboard' : 'dashboard'}:${name}`;
+}
+
+/**
+ * 대시보드 API의 인증·영역 확인. 미인증은 401, 영역에 맞지 않는 역할은 403이다.
+ * 통과하면 현재 계정을 돌려준다.
+ */
+function dashboardAccount(area: DashboardArea): MockAccount | Response {
+  const account = mockDb.currentAccount();
+  if (!account) return unauthorized();
+  if (isAdminRole(account.user.role) !== (area === 'admin')) {
+    return errorResponse(403, { code: 'FORBIDDEN', message: '권한이 없습니다.' });
+  }
+  return account;
+}
+
+function outcomeResponse(outcome: MockDashboardOutcome<DashboardSummary | DashboardBinHourly>) {
+  return outcome.ok ? HttpResponse.json(outcome.data) : errorResponse(outcome.status, outcome.body);
+}
+
+/** 대시보드(S3): 사용자·관리자 경로가 같은 형태로 응답하고, 사용자는 담당 구역만 집계한다. */
+function dashboardHandlers(area: DashboardArea) {
+  const paths = DASHBOARD_PATHS[area];
+  return [
+    http.get(apiUrl(paths.filters), () => {
+      mockDb.recordCall(dashboardCallKey(area, 'filters'));
+      const account = dashboardAccount(area);
+      if (account instanceof Response) return account;
+      return HttpResponse.json(dashboardFiltersFor(account));
+    }),
+    http.post(apiUrl(paths.summary), async ({ request }) => {
+      const body = await readJson(request);
+      mockDb.recordCall(dashboardCallKey(area, 'summary'), body);
+      const account = dashboardAccount(area);
+      if (account instanceof Response) return account;
+      return outcomeResponse(dashboardSummaryFor(account, body));
+    }),
+    http.post(apiUrl(paths.binHourly), async ({ request }) => {
+      const body = await readJson(request);
+      mockDb.recordCall(dashboardCallKey(area, 'bin-hourly'), body);
+      const account = dashboardAccount(area);
+      if (account instanceof Response) return account;
+      return outcomeResponse(dashboardBinHourlyFor(account, body));
+    }),
+  ];
 }
 
 export const handlers = [
@@ -202,4 +272,7 @@ export const handlers = [
     mockDb.signOut();
     return noContent();
   }),
+
+  ...dashboardHandlers('user'),
+  ...dashboardHandlers('admin'),
 ];

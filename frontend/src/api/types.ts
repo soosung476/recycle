@@ -104,6 +104,127 @@ export interface PermissionsResponse {
   menus: MenuNode[];
 }
 
+/* ───────────── 대시보드(S3) ─────────────
+ * 사용자 `/api/v1/dashboard/*`(담당 구역만)와 관리자 `/api/v1/admin/dashboard/*`(전체)가
+ * 같은 요청·응답 형태를 쓴다. 기간은 시작 포함·종료 제외이고 period_end = period_start + 12시간이다.
+ * 조회 조건은 URL 쿼리가 아니라 POST 본문으로 보낸다(F3).
+ */
+
+/** all: 관리자(전체 구역), assigned: 사용자(담당 구역만) */
+export type DashboardScope = 'all' | 'assigned';
+
+export interface DashboardZone {
+  zone_id: string;
+  zone_name: string;
+}
+
+/** 반영된 결과 묶음(최신 상태·시간대 집계 한 쌍)의 기간 */
+export interface DashboardPeriod {
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  period_start: string;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  period_end: string;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  uploaded_at: string;
+}
+
+/** GET .../dashboard/filters */
+export interface DashboardFilters {
+  scope: DashboardScope;
+  /** zone_id 순. 사용자는 담당 구역만 */
+  zones: DashboardZone[];
+  /** period_start 내림차순 */
+  periods: DashboardPeriod[];
+  /** 가장 최근에 반영한 묶음의 기간(R3). periods가 비면 null */
+  default_period_start: string | null;
+}
+
+/** POST .../dashboard/summary 본문. zone_id가 null이면 조회 범위 전체다. */
+export interface DashboardSummaryRequest {
+  period_start: string;
+  zone_id: string | null;
+}
+
+export type DashboardResultType = 'bin_latest' | 'bin_hourly';
+
+export interface DashboardResultFile {
+  result_type: DashboardResultType;
+  file_name: string;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  uploaded_at: string;
+}
+
+/** 구역별 집계. 개수(bin_count·over_bin_count·unknown_bin_count)는 최신 상태 행, 건수는 시간대 집계 행 기준 */
+export interface DashboardZoneSummary {
+  zone_id: string;
+  zone_name: string;
+  bin_count: number;
+  over_bin_count: number;
+  unknown_bin_count: number;
+  measurement_count: number;
+  over_count: number;
+  /** over_count / measurement_count × 100(반올림 전). measurement_count가 0이면 null */
+  over_rate_pct: number | null;
+}
+
+/** 차트 2 수거함 선택 목록 항목 */
+export interface DashboardBin {
+  bin_id: string;
+  bin_name: string;
+  zone_id: string;
+  zone_name: string;
+  threshold_pct: number;
+}
+
+export interface DashboardResult {
+  files: DashboardResultFile[];
+  /** 최신 상태 행 기준(개) */
+  bin_count: number;
+  /** 최신 상태에서 is_over_threshold = 1인 수거함 수(개) */
+  over_bin_count: number;
+  /** 최신 상태에서 is_over_threshold가 빈 값(미확인)인 수거함 수(개) */
+  unknown_bin_count: number;
+  /** 시간대 집계 합(건) */
+  measurement_count: number;
+  /** 시간대 집계 합(건) */
+  over_count: number;
+  /** over_count / measurement_count × 100(반올림 전). measurement_count가 0이면 null */
+  over_rate_pct: number | null;
+  /** zone_id 순 */
+  zones: DashboardZoneSummary[];
+  /** zone_id, bin_id 순 */
+  bins: DashboardBin[];
+}
+
+/** POST .../dashboard/summary 응답. 조건에 맞는 결과 행이 없으면 result가 null이다. */
+export interface DashboardSummary {
+  period_start: string;
+  period_end: string;
+  result: DashboardResult | null;
+}
+
+/** POST .../dashboard/bin-hourly 본문 */
+export interface DashboardBinHourlyRequest {
+  period_start: string;
+  bin_id: string;
+}
+
+export interface DashboardHourlyPoint {
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  hour_start: string;
+  measurement_count: number;
+  over_count: number;
+  avg_fill_pct: number;
+}
+
+/** POST .../dashboard/bin-hourly 응답. points는 hour_start 순이며 관측이 없는 시간대는 행이 없다. */
+export interface DashboardBinHourly {
+  period_start: string;
+  period_end: string;
+  bin: DashboardBin;
+  points: DashboardHourlyPoint[];
+}
+
 /** 서버 오류 본문 */
 export interface ApiErrorBody {
   code: string;

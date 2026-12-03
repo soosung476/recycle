@@ -141,7 +141,8 @@ describe('회원 가입 화면(R-5)', () => {
       {
         login_id: 'new_user-1',
         display_name: '새 사용자',
-        email: 'New.User@Example.com',
+        // 이메일은 서버와 같게 소문자로 정규화해 보낸다(S3 R-3 ①).
+        email: 'new.user@example.com',
         phone: '01012345678',
         password: ' pass word 1234 ',
         password_confirm: ' pass word 1234 ',

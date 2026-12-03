@@ -2,10 +2,12 @@ import type { ReactNode } from 'react';
 import { Navigate, type RouteObject } from 'react-router';
 import { MyProfilePage } from '../features/account/MyProfilePage';
 import { PasswordChangePage } from '../features/account/PasswordChangePage';
+import { DashboardScreen } from '../features/dashboard/DashboardScreen';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { UserHomePage } from '../pages/UserHomePage';
 import { AreaGuard, ChangeRequiredRoute, LoginRoute, MenuRoute, SignupRoute } from './guards';
 import {
+  ADMIN_DASHBOARD_PATH,
   ADMIN_HOME_PATH,
   ADMIN_LOGIN_PATH,
   ADMIN_MENU_PATHS,
@@ -13,6 +15,7 @@ import {
   ADMIN_PROFILE_PATH,
   CHANGE_REQUIRED_PATH,
   SIGNUP_PATH,
+  USER_DASHBOARD_PATH,
   USER_LOGIN_PATH,
   USER_MENU_PATHS,
   USER_PASSWORD_PATH,
@@ -21,6 +24,8 @@ import {
 
 /** 만들어진 메뉴 화면. 여기에 없는 메뉴 경로는 '준비 중' 화면을 보여 준다. */
 const MENU_SCREENS: Partial<Record<string, ReactNode>> = {
+  [USER_DASHBOARD_PATH]: <DashboardScreen area="user" />,
+  [ADMIN_DASHBOARD_PATH]: <DashboardScreen area="admin" />,
   [USER_PROFILE_PATH]: <MyProfilePage area="user" />,
   [USER_PASSWORD_PATH]: <PasswordChangePage area="user" />,
   [ADMIN_PROFILE_PATH]: <MyProfilePage area="admin" />,

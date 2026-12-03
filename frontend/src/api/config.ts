@@ -27,3 +27,19 @@ export const ACCOUNT_PATHS = {
   password: '/api/v1/me/password',
   temporaryPassword: '/api/v1/me/password/temporary',
 } as const;
+
+/** 대시보드 API(S3). 영역마다 경로만 다르고 요청·응답 형태는 같다. */
+export const DASHBOARD_PATHS = {
+  /** 사용자: 담당 구역만 */
+  user: {
+    filters: '/api/v1/dashboard/filters',
+    summary: '/api/v1/dashboard/summary',
+    binHourly: '/api/v1/dashboard/bin-hourly',
+  },
+  /** 관리자: 전체 */
+  admin: {
+    filters: '/api/v1/admin/dashboard/filters',
+    summary: '/api/v1/admin/dashboard/summary',
+    binHourly: '/api/v1/admin/dashboard/bin-hourly',
+  },
+} as const;

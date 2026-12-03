@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   characterLength,
+  DISPLAY_NAME_MAX_LENGTH,
+  EMAIL_MAX_LENGTH,
+  EMAIL_PATTERN,
+  normalizeEmail,
   validateDisplayName,
   validateEmail,
   validateLoginId,
@@ -48,7 +52,7 @@ describe('로그인 아이디(R-2 ①)', () => {
   });
 });
 
-describe('표시 이름(R-2 ②)', () => {
+describe('표시 이름(R-2 ②, S3 R-3 ②③)', () => {
   it('공백만 입력하면 필수 오류이고, 앞뒤 공백을 지운 값을 돌려준다', () => {
     expect(validateDisplayName('   ')).toEqual({
       ok: false,
@@ -60,11 +64,96 @@ describe('표시 이름(R-2 ②)', () => {
     });
     expect(validateDisplayName('  홍길동 ')).toEqual({ ok: true, value: '홍길동' });
   });
+
+  it('50자는 허용하고 51자는 거부한다(앞뒤 공백은 빼고 센다)', () => {
+    expect(DISPLAY_NAME_MAX_LENGTH).toBe(50);
+    expect(validateDisplayName(repeat('가', 50))).toEqual({ ok: true, value: repeat('가', 50) });
+    expect(validateDisplayName(`  ${repeat('a', 50)}  `)).toEqual({ ok: true, value: repeat('a', 50) });
+    expect(validateDisplayName(repeat('가', 51))).toEqual({
+      ok: false,
+      error: VALIDATION_MESSAGES.displayNameLength,
+    });
+  });
+
+  it('길이는 코드 포인트로 센다: 이모지 50개는 허용하고 51개는 거부한다', () => {
+    // UTF-16 코드 단위로는 100자이지만 서버(Python len)는 50자로 센다.
+    expect(repeat('😀', 50).length).toBe(100);
+    expect(validateDisplayName(repeat('😀', 50))).toEqual({ ok: true, value: repeat('😀', 50) });
+    expect(validateDisplayName(repeat('😀', 51))).toEqual({
+      ok: false,
+      error: VALIDATION_MESSAGES.displayNameLength,
+    });
+  });
+
+  it.each([
+    ['폭 없는 공백(U+200B)만', '\u200B'],
+    ['한글 채움 문자(U+3164 ㅤ)만', '\u3164'],
+    ['U+200B와 공백 조합', '\u200B '],
+    ['U+200B·U+3164·공백 조합', ' \u200B\u3164 \u200B'],
+    ['한글 초성·중성 채움(U+115F·U+1160)', '\u115F\u1160'],
+    ['반각 한글 채움(U+FFA0)과 빈 점자(U+2800)', '\uFFA0\u2800'],
+    ['결합 표시(Mn U+0301·Me U+20DD)', '\u0301\u20DD'],
+    ['제어 문자(Cc U+0007)와 서식 문자(Cf U+FEFF·U+2060)', '\u0007\uFEFF\u2060'],
+    ['전각 공백(U+3000)', '\u3000\u3000'],
+  ])('보이는 글자가 없으면(%s) 표시 이름 필수 오류다', (_label, value) => {
+    expect(validateDisplayName(value)).toEqual({
+      ok: false,
+      error: VALIDATION_MESSAGES.displayNameRequired,
+    });
+  });
+
+  it('보이는 글자가 하나라도 있으면 그대로 허용한다', () => {
+    expect(validateDisplayName('\u200B가')).toEqual({ ok: true, value: '\u200B가' });
+    expect(validateDisplayName('é')).toEqual({ ok: true, value: 'é' });
+  });
 });
 
-describe('이메일(R-2 ③)', () => {
-  it('앞뒤 공백을 지운 값을 돌려준다(대소문자는 바꾸지 않는다)', () => {
-    expect(validateEmail('  Name@Example.com ')).toEqual({ ok: true, value: 'Name@Example.com' });
+/** 정규식을 만족하는 정확히 length자 이메일(로컬부 64자 + 63자 이하 라벨 + .com) */
+function emailOfLength(length: number): string {
+  const local = repeat('a', 64);
+  const tld = '.com';
+  let remaining = length - local.length - 1 - tld.length;
+  const labels: string[] = [];
+  while (remaining > 0) {
+    // 라벨 뒤 마침표 1자를 함께 센다. 마지막 라벨은 마침표가 필요 없다.
+    const size = Math.min(63, labels.length === 0 ? remaining : remaining - 1);
+    labels.push(repeat('b', size));
+    remaining -= size + (labels.length > 1 ? 1 : 0);
+  }
+  const email = `${local}@${labels.join('.')}${tld}`;
+  if (email.length !== length) throw new Error(`이메일 길이 계산 오류: ${email.length}`);
+  return email;
+}
+
+describe('이메일(R-2 ③, S3 R-3 ①)', () => {
+  it('앞뒤 공백을 지우고 소문자로 바꾼 값을 돌려준다', () => {
+    expect(validateEmail('  Name@Example.com ')).toEqual({ ok: true, value: 'name@example.com' });
+    expect(validateEmail(' A@Example.COM ')).toEqual({ ok: true, value: 'a@example.com' });
+    expect(normalizeEmail(' A@Example.COM ')).toBe('a@example.com');
+  });
+
+  it('user.name+tag@example.co.kr 같은 일반 형식은 허용한다', () => {
+    expect(validateEmail('user.name+tag@example.co.kr')).toEqual({
+      ok: true,
+      value: 'user.name+tag@example.co.kr',
+    });
+    expect(validateEmail("o'brien!#$%&*/=?^_`{|}~-@sub-domain.example.org").ok).toBe(true);
+  });
+
+  it.each([
+    ['최상위 도메인이 숫자', 'a@b.1'],
+    ['한글 로컬부', '사용자@example.com'],
+    ['한글 도메인', 'a@예시.com'],
+    ['마침표로 시작하는 로컬부', '.a@b.com'],
+    ['연속 마침표', 'a..b@c.com'],
+    ['하이픈으로 시작하는 도메인 라벨', 'a@-b.com'],
+    ['최상위 도메인 없음', 'a@b'],
+    ['마침표로 끝나는 로컬부', 'a.@b.com'],
+    ['하이픈으로 끝나는 도메인 라벨', 'a@b-.com'],
+    ['한 글자 최상위 도메인', 'a@b.c'],
+    ['켈빈 기호(소문자로 바꾸면 ASCII)', 'a@\u212Aorea.com'],
+  ])('형식 오류(%s: %s)는 거부한다', (_label, value) => {
+    expect(validateEmail(value)).toEqual({ ok: false, error: VALIDATION_MESSAGES.emailFormat });
   });
 
   it.each(['name', 'name@', '@example.com', 'name@example', 'na me@example.com', 'a@b@c.com', 'name@.com', 'name@example..com'])(
@@ -73,6 +162,29 @@ describe('이메일(R-2 ③)', () => {
       expect(validateEmail(value)).toEqual({ ok: false, error: VALIDATION_MESSAGES.emailFormat });
     },
   );
+
+  it('254자는 허용하고 255자는 거부한다', () => {
+    expect(EMAIL_MAX_LENGTH).toBe(254);
+    const email254 = emailOfLength(254);
+    const email255 = emailOfLength(255);
+    // 길이만 다르고 둘 다 정규식은 만족한다.
+    expect(EMAIL_PATTERN.test(email254)).toBe(true);
+    expect(EMAIL_PATTERN.test(email255)).toBe(true);
+    expect(validateEmail(email254)).toEqual({ ok: true, value: email254 });
+    expect(validateEmail(email255)).toEqual({ ok: false, error: VALIDATION_MESSAGES.emailLength });
+    // 앞뒤 공백은 지운 뒤 센다.
+    expect(validateEmail(`  ${email254}  `)).toEqual({ ok: true, value: email254 });
+  });
+
+  it('검사 순서는 백엔드와 같아 255자를 넘으면서 ASCII가 아닌 값은 길이 오류다', () => {
+    // 로컬부 앞 글자를 한글로 바꿔 255자(코드 포인트)·비ASCII로 만든다.
+    const nonAscii255 = `가${emailOfLength(255).slice(1)}`;
+    expect(Array.from(nonAscii255)).toHaveLength(255);
+    expect(validateEmail(nonAscii255)).toEqual({ ok: false, error: VALIDATION_MESSAGES.emailLength });
+    // 254자 이하이면 ASCII·형식 오류다.
+    const nonAscii254 = `가${emailOfLength(254).slice(1)}`;
+    expect(validateEmail(nonAscii254)).toEqual({ ok: false, error: VALIDATION_MESSAGES.emailFormat });
+  });
 
   it('비었거나 공백뿐이면 필수 오류다', () => {
     expect(validateEmail('  ')).toEqual({ ok: false, error: VALIDATION_MESSAGES.emailRequired });
@@ -137,7 +249,13 @@ describe('비밀번호(R-2 ⑤)', () => {
   it('길이는 코드 포인트 기준으로 센다(서버와 같음)', () => {
     expect(characterLength('😀😀')).toBe(2);
     expect(validatePassword(repeat('😀', 12))).toEqual({ ok: true, value: repeat('😀', 12) });
-    expect(validatePassword(repeat('😀', 11)).ok).toBe(false);
+    expect(validatePassword(repeat('😀', 11))).toEqual({
+      ok: false,
+      error: VALIDATION_MESSAGES.passwordLength,
+    });
+    // 128·129자 경계도 코드 포인트로 센다(이모지 128개는 UTF-16 코드 단위로 256자다).
+    expect(validatePassword(repeat('😀', 128))).toEqual({ ok: true, value: repeat('😀', 128) });
+    expect(validatePassword(repeat('😀', 129)).ok).toBe(false);
   });
 
   it('비었으면 필수 오류다', () => {
@@ -175,7 +293,7 @@ describe('폼 단위 검사와 전송 값', () => {
       validateSignup({
         login_id: '  New_User ',
         display_name: ' 새 사용자 ',
-        email: ' new@example.com ',
+        email: ' New@Example.com ',
         phone: '010-1234-5678',
         password: ' pass word 12 ',
         password_confirm: ' pass word 12 ',

@@ -93,11 +93,31 @@ export const mockAdmin: MockAccount = {
   },
 };
 
+/** 담당 구역이 없는 사용자(대시보드 K6 안내 확인용, S3) */
+export const mockUserWithoutZones: MockAccount = {
+  user: {
+    id: 'mock-user-0005',
+    login_id: 'mock-user02',
+    display_name: '목업 담당 구역 없는 사용자',
+    role: 'user',
+    must_change_password: false,
+  },
+  password: 'mock-user02-pass',
+  profile: {
+    email: 'user02@mock.example',
+    phone: null,
+    status: 'active',
+    created_at: '2026-12-03 09:00:00',
+    registered_via: 'self',
+  },
+};
+
 export const mockAccounts: readonly MockAccount[] = [
   mockSuperAdmin,
   mockUser,
   mockTempUser,
   mockAdmin,
+  mockUserWithoutZones,
 ];
 
 const ALL_ACTIONS: MenuNode['actions'] = [

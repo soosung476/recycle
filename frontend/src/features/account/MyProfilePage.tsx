@@ -32,8 +32,8 @@ export const PROFILE_SAVED_MESSAGE = '저장했습니다.';
 const PROFILE_FIELDS: readonly ProfileField[] = ['display_name', 'email', 'phone'];
 
 const PROFILE_HINTS = {
-  display_name: '화면에 표시할 이름입니다.',
-  email: '예: name@example.com. 다른 계정이 쓰는 이메일은 쓸 수 없습니다.',
+  display_name: '화면에 표시할 이름입니다. 50자 이하입니다.',
+  email: '예: name@example.com. 영문 소문자로 저장하며, 다른 계정이 쓰는 이메일은 쓸 수 없습니다.',
   phone: '숫자 10~11자리입니다. 하이픈(-)을 넣어도 되고, 비우고 저장하면 삭제합니다.',
 } as const;
 

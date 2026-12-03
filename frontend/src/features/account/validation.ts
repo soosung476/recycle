@@ -3,6 +3,9 @@
  * 규칙은 서버 계약과 같다(명세 7.1 '회원 가입 입력 항목').
  *
  * 각 검사 함수는 정규화한 값(전송 값) 또는 화면에 보일 오류 문구를 돌려준다.
+ *
+ * 이메일·표시 이름·길이 규칙은 백엔드(`backend/app/members/validation.py`)와 같게 맞춘다(F5).
+ * 길이는 서버(Python `len`)처럼 유니코드 코드 포인트로 센다.
  */
 import type {
   ChangePasswordRequest,
@@ -16,15 +19,28 @@ export const LOGIN_ID_PATTERN = /^[a-z0-9_-]{4,20}$/;
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
 export const PHONE_PATTERN = /^\d{10,11}$/;
-/** 로컬부@도메인.최상위 형태. 공백과 @ 중복은 허용하지 않는다. */
-export const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
+/**
+ * 백엔드와 같은 이메일 정규식(ASCII). 로컬부는 마침표로 시작·끝나거나 연속될 수 없고,
+ * 도메인은 하이픈으로 시작·끝나지 않는 63자 이하 라벨과 영문 2~63자 최상위 도메인으로 이뤄진다.
+ */
+export const EMAIL_PATTERN =
+  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+export const EMAIL_MAX_LENGTH = 254;
+export const DISPLAY_NAME_MAX_LENGTH = 50;
+/**
+ * 보이는 글자가 없는 표시 이름: 공백·서식(Cf)·제어(Cc)·결합 표시(Mn·Me) 문자와
+ * 한글 채움 문자(U+115F·U+1160·U+3164·U+FFA0)·빈 점자(U+2800)로만 이뤄진 값(서버와 같음)
+ */
+const INVISIBLE_ONLY_PATTERN = /^[\s\p{Cf}\p{Cc}\p{Mn}\p{Me}\u115F\u1160\u3164\uFFA0\u2800]*$/u;
 
 export const VALIDATION_MESSAGES = {
   loginIdRequired: '아이디를 입력해 주세요.',
   loginIdFormat: '아이디는 영문·숫자·밑줄(_)·하이픈(-)으로 4~20자를 입력해 주세요.',
   displayNameRequired: '표시 이름을 입력해 주세요.',
+  displayNameLength: `표시 이름은 ${DISPLAY_NAME_MAX_LENGTH}자 이하로 입력해 주세요.`,
   emailRequired: '이메일을 입력해 주세요.',
   emailFormat: '이메일 형식이 올바르지 않습니다.',
+  emailLength: `이메일은 ${EMAIL_MAX_LENGTH}자 이하로 입력해 주세요.`,
   phoneFormat: '휴대전화 번호는 숫자 10~11자리로 입력해 주세요.',
   passwordRequired: '비밀번호를 입력해 주세요.',
   passwordLength: `비밀번호는 ${PASSWORD_MIN_LENGTH}자 이상 ${PASSWORD_MAX_LENGTH}자 이하로 입력해 주세요.`,
@@ -62,16 +78,45 @@ export function validateLoginId(raw: string): FieldResult<string> {
   return ok(value);
 }
 
+/** 앞뒤 공백을 지우고 소문자로 바꾼다(백엔드와 같은 정규화). */
+export function normalizeEmail(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+/** 모든 문자가 ASCII(U+0000~U+007F)이면 true */
+function isAscii(value: string): boolean {
+  for (const char of value) {
+    if ((char.codePointAt(0) ?? 0) > 0x7f) return false;
+  }
+  return true;
+}
+
+/** 보이는 글자가 하나도 없으면(빈 값 포함) true */
+export function isVisuallyEmpty(value: string): boolean {
+  return INVISIBLE_ONLY_PATTERN.test(value);
+}
+
+/** 앞뒤 공백을 지운 값. 보이는 글자가 없으면 필수 오류, 50자(코드 포인트)를 넘으면 길이 오류다. */
 export function validateDisplayName(raw: string): FieldResult<string> {
   const value = raw.trim();
-  if (value === '') return fail(VALIDATION_MESSAGES.displayNameRequired);
+  if (isVisuallyEmpty(value)) return fail(VALIDATION_MESSAGES.displayNameRequired);
+  if (characterLength(value) > DISPLAY_NAME_MAX_LENGTH) {
+    return fail(VALIDATION_MESSAGES.displayNameLength);
+  }
   return ok(value);
 }
 
+/**
+ * 앞뒤 공백을 지우고 소문자로 바꾼 값(전송 값). ASCII만, 254자 이하, 백엔드와 같은 정규식이다.
+ * 검사 순서도 백엔드(normalize_email)와 같다: 필수 → 길이(소문자 값, 코드 포인트) → ASCII·형식.
+ */
 export function validateEmail(raw: string): FieldResult<string> {
-  const value = raw.trim();
+  const trimmed = raw.trim();
+  const value = normalizeEmail(trimmed);
   if (value === '') return fail(VALIDATION_MESSAGES.emailRequired);
-  if (!EMAIL_PATTERN.test(value)) return fail(VALIDATION_MESSAGES.emailFormat);
+  if (characterLength(value) > EMAIL_MAX_LENGTH) return fail(VALIDATION_MESSAGES.emailLength);
+  // ASCII는 소문자로 바꾸기 전 값으로 본다(예: 켈빈 기호 U+212A는 소문자로 바꾸면 ASCII 'k'가 된다).
+  if (!isAscii(trimmed) || !EMAIL_PATTERN.test(value)) return fail(VALIDATION_MESSAGES.emailFormat);
   return ok(value);
 }
 

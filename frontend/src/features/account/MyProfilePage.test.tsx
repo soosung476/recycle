@@ -119,11 +119,12 @@ describe('내 정보(R-6)', () => {
 
     expect(await screen.findByText(PROFILE_SAVED_MESSAGE)).toHaveAttribute('role', 'status');
     expect(mockDb.requestBodies('profile:update')).toEqual([
-      { display_name: '새 이름', email: 'New.Mail@Example.com', phone: '01098765432' },
+      // 이메일은 서버와 같게 소문자로 정규화해 보낸다(S3 R-3 ①).
+      { display_name: '새 이름', email: 'new.mail@example.com', phone: '01098765432' },
     ]);
     // 입력란은 서버 응답(정규화된 최신 값)을 보여 준다.
     expect(input('display_name')).toHaveValue('새 이름');
-    expect(input('email')).toHaveValue('New.Mail@Example.com');
+    expect(input('email')).toHaveValue('new.mail@example.com');
     expect(input('phone')).toHaveValue('01098765432');
     const header = screen.getByRole('banner');
     expect(within(header).getByText('새 이름')).toBeInTheDocument();
@@ -221,7 +222,11 @@ describe('내 정보(R-6)', () => {
     await user.click(screen.getByRole('button', { name: '저장' }));
 
     expect(await screen.findByText(PROFILE_SAVED_MESSAGE)).toBeInTheDocument();
-    expect(input('email')).toHaveValue('USER01@mock.example');
+    // 이메일은 소문자로 정규화해 보내고, 입력란은 서버 응답(정규화 값)을 보인다(S3 R-3 ①).
+    expect(mockDb.requestBodies('profile:update')).toEqual([
+      expect.objectContaining({ email: 'user01@mock.example' }),
+    ]);
+    expect(input('email')).toHaveValue('user01@mock.example');
   });
 
   it('저장이 500이면 재시도 안내를 보이고 입력값을 유지한다', async () => {

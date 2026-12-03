@@ -11,6 +11,10 @@ export const SIGNUP_PATH = '/signup';
 /** 임시 비밀번호 계정의 강제 변경 화면(메뉴 아님, A15) */
 export const CHANGE_REQUIRED_PATH = '/password/change-required';
 
+/** 대시보드(S3): 관리자 첫 화면과 같은 경로, 사용자는 메뉴로 연다(사용자 첫 화면은 빈 홈, U4). */
+export const USER_DASHBOARD_PATH = '/dashboard';
+export const ADMIN_DASHBOARD_PATH = ADMIN_HOME_PATH;
+
 export const USER_PROFILE_PATH = '/me';
 export const USER_PASSWORD_PATH = '/me/password';
 export const ADMIN_PROFILE_PATH = '/admin/me';
@@ -20,9 +24,14 @@ export const ADMIN_PASSWORD_PATH = '/admin/me/password';
  * 앱이 아는 메뉴 화면 경로. 실제 화면이 아직 없는 경로는 '준비 중' 화면을 보여 준다.
  * 여기에 있는 경로라도 권한 메뉴에 없으면 403, 여기에 없는 경로는 404다.
  */
-export const USER_MENU_PATHS = ['/dashboard', '/bins', USER_PROFILE_PATH, USER_PASSWORD_PATH] as const;
+export const USER_MENU_PATHS = [
+  USER_DASHBOARD_PATH,
+  '/bins',
+  USER_PROFILE_PATH,
+  USER_PASSWORD_PATH,
+] as const;
 export const ADMIN_MENU_PATHS = [
-  '/admin/dashboard',
+  ADMIN_DASHBOARD_PATH,
   '/admin/bins',
   '/admin/requests',
   '/admin/results',
