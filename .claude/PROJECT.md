@@ -22,6 +22,7 @@
 - `backend/`: FastAPI 앱(uv 프로젝트). 인증·회원·권한·업로드·대시보드·점검 요청·원본 데이터처럼 기능별 폴더를 두고, 그 안에서 라우터·서비스·저장소 계층을 나눈다(B9). Alembic 마이그레이션, 시드 명령(최고관리자·메뉴·기본 권한), 원본 CSV 최초 적재 스크립트도 여기에 둔다.
 - `backend/tests/`: pytest + FastAPI `TestClient`
 - `frontend/`: Vite + React + TS 앱. EDU 로고는 `frontend/src/assets/`에 복사해 쓴다.
+- `tools/csv_to_xlsx.py`: SYNCBOX 결과 CSV를 웹앱 업로드용 XLSX(`result` 시트, 값만, ID 문자열)로 바꾸고 원본과 셀 단위로 대조한다. 사용법은 파일 머리 주석에 있다.
 - `readMe.Md`: 두 서버 설치·실행, 주소, MariaDB 설정, 최초 관리자 생성, 샘플 CSV 적재 방법(제출물, 파일명 대소문자 그대로)
 - `재활용_수거_우선순위/`: 명세, 질문지, `샘플 CSV/`(원본 입력), `SYNCBOX_결과/`(SYNCBOX에서 내보낸 결과 CSV·XLSX, 업로드 테스트 입력), `EDU_로고.png`
 - `.claude/`, `CLAUDE.md`: Claude 오케스트레이션 설정 (제품 코드 아님)
