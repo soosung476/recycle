@@ -85,7 +85,9 @@ uv run python scripts/setup_local_db.py --dry-run
 uv run alembic upgrade head
 ```
 
-스키마 변경은 Alembic으로만 합니다. 새 리비전: `uv run alembic revision --autogenerate --rev-id 0002 -m "설명"`(모델은 `app/models.py`에서 import해야 인식됩니다). 새 리비전 파일은 `ruff check --fix`와 `ruff format`을 자동으로 거칩니다(쓰지 않는 import 제거).
+스키마 변경은 Alembic으로만 합니다. 새 리비전: `uv run alembic revision --autogenerate --rev-id 0003 -m "설명"`(모델은 `app/models.py`에서 import해야 인식됩니다). 새 리비전 파일은 `ruff check --fix`와 `ruff format`을 자동으로 거칩니다(쓰지 않는 import 제거). 모델과 마이그레이션이 같은지는 `uv run alembic check`로 확인합니다.
+
+마이그레이션 뒤에는 역할 시드와 최초 최고관리자를 만듭니다([최초 관리자 생성](#최초-관리자-생성과-샘플-csv-적재) 참고).
 
 ### 5. 실행
 
@@ -122,10 +124,34 @@ uv run ruff format --check .
 - 허용 출처는 `CORS_ALLOW_ORIGINS`(기본 `http://localhost:5173`)뿐이며 `allow_credentials=True`입니다. 메서드(`GET, POST, PUT, PATCH, DELETE, OPTIONS`)와 헤더(`Accept, Accept-Language, Content-Language, Content-Type`)는 와일드카드 없이 명시합니다. 프런트가 읽을 수 있게 `X-Trace-Id`, `Content-Disposition`을 노출합니다.
 - 프런트엔드는 쿠키를 보내는 API 요청에 `credentials: "include"`를 지정합니다.
 - 인증 토큰은 HttpOnly·`SameSite=Lax` 쿠키에만 담고, 로컬 http이므로 `Secure`는 끕니다. 브라우저 주소와 API 주소는 모두 `localhost`로 맞춥니다(`127.0.0.1`과 섞으면 출처·쿠키가 달라집니다).
+- CSRF 토큰은 쓰지 않습니다(A14). 대신 `POST`·`PUT`·`PATCH`·`DELETE` 요청에 `Origin` 헤더가 있고 허용 출처(`CORS_ALLOW_ORIGINS`)가 아니면 처리 전에 403 `ORIGIN_NOT_ALLOWED`로 거부합니다(`Origin`이 없는 curl 같은 비브라우저 요청은 통과). 상태를 바꾸는 API는 `GET`으로 만들지 않으므로 `GET`으로 부르면 405입니다.
+- 브라우저는 같은 출처의 `POST`에도 `Origin`을 붙이므로, Swagger UI(`http://localhost:8000/docs`)에서 로그인 같은 `POST`를 시험하려면 `CORS_ALLOW_ORIGINS`에 `http://localhost:8000`을 더합니다(예: `http://localhost:5173,http://localhost:8000`).
+
+### 인증(로그인·쿠키) 동작
+
+| API | 설명 |
+|---|---|
+| `POST /api/v1/auth/signup` | 회원 가입. `USER` 역할·직접 가입(`SELF`)·활성 상태로 만들고 201과 회원 요약을 줍니다. 아이디는 앞뒤 공백 제거 후 소문자로 저장(영문 소문자·숫자·`.`·`_`·`-` 4~30자, 첫 글자 영문·숫자), 표시 이름 1~50자, 이메일 254자 이하, 휴대전화는 선택(공백·하이픈 제거 후 숫자 10~11자리), 비밀번호 12~128자(공백 유지, 조합 규칙 없음)와 확인값. 입력 오류는 400과 `field`, 아이디·이메일 중복(대소문자·앞뒤 공백 무시)은 409 `DUPLICATE_LOGIN_ID`·`DUPLICATE_EMAIL`과 `field`. |
+| `POST /api/v1/auth/login` | 사용자(`USER`) 로그인 |
+| `POST /api/v1/auth/admin-login` | 관리자(최고관리자·중간관리자·일반 관리자) 로그인. 다른 화면의 계정이면 비밀번호가 맞아도 토큰 없이 403 `LOGIN_PORTAL_MISMATCH`(실패 횟수에 넣지 않음) |
+| `POST /api/v1/auth/refresh` | 토큰 갱신(회전). 성공 204와 새 두 쿠키 |
+| `POST /api/v1/auth/logout` | 현재 로그인(토큰 묶음) 폐기와 두 쿠키 삭제. 액세스 토큰이 만료됐거나 쿠키가 없어도 204, 다른 기기의 로그인은 유지. 같은 쿠키로 동시에 여러 번 보내거나 갱신과 겹쳐도 모두 204이며, 겹친 갱신이 만든 새 토큰까지 그 묶음 전체가 폐기됩니다 |
+| `GET /api/v1/auth/me` | 로그인 상태: 회원 ID·아이디·표시 이름·역할 코드·이름·임시 비밀번호 변경 필요 여부 |
+| `POST /api/v1/auth/password/change-temporary` | 임시 비밀번호로 로그인한 회원의 새 비밀번호 저장. 성공하면 현재 로그인을 끝내고 쿠키를 지우므로 다시 로그인합니다. |
+| `GET`·`PATCH /api/v1/me/profile` | 내 정보 조회(이메일·휴대전화 전체 값)와 수정(표시 이름·이메일·휴대전화만, 휴대전화 `null`·빈 값은 삭제, 다른 필드는 400). 본인만 대상 |
+| `POST /api/v1/me/password` | 비밀번호 변경(현재·새·확인). 다른 기기의 로그인은 유지 |
+
+- 쿠키: 로그인하면 `access_token`(JWT HS256, `HttpOnly; SameSite=Lax; Path=/api; Max-Age=28800`)과 `refresh_token`(무작위 값, `HttpOnly; SameSite=Lax; Path=/api/v1/auth; Max-Age=86400`)을 줍니다. Domain은 생략하고 `Secure`는 끕니다. 토큰은 JSON 본문에 넣지 않습니다. 응답 본문은 회원 요약(아이디·표시 이름·역할·임시 비밀번호 변경 필요 여부)입니다.
+- 수명: 로그인 한 번이 토큰 묶음 하나이며 묶음은 로그인부터 24시간 뒤 만료됩니다(유휴 만료 없음). 액세스 토큰은 8시간(묶음 만료를 넘지 않음), 갱신 때 쿠키 Max-Age는 min(8시간, 묶음 남은 시간)입니다. 리프레시 토큰은 쓸 때마다 새 값으로 바뀌고(같은 묶음 만료를 이어받음), 이미 쓴 토큰이 다시 오면 탈취로 보고 그 묶음 전체를 폐기합니다. 갱신 실패(없음·만료·폐기·재사용)는 401과 쿠키 삭제입니다. 같은 리프레시 토큰으로 갱신을 동시에 여러 번 보내면 하나만 성공하고 나머지는 재사용으로 판정되어 그 묶음이 폐기되므로, 프런트엔드는 갱신 요청을 한 번에 하나만 보냅니다.
+- 매 요청 검사: 보호 API는 액세스 토큰의 서명·만료를 보고, 매번 DB에서 회원(존재·미삭제·활성)과 토큰 묶음(미폐기·미만료)을 읽습니다(캐시 없음). 실패하면 401 `UNAUTHORIZED`. 임시 비밀번호 변경이 필요한 회원은 로그인 상태 조회·갱신·로그아웃·임시 비밀번호 변경 외의 보호 API에서 403 `PASSWORD_CHANGE_REQUIRED`를 받습니다.
+- 로그인 실패: 없는 아이디·틀린 비밀번호·잠긴 계정·비활성·삭제 계정 모두 같은 401 `LOGIN_FAILED` 문구입니다. 같은 아이디로 5회 연속 실패하면 15분 잠기고(잠금 중에는 맞는 비밀번호도 401), 잠금이 풀리면 실패 수를 0부터 다시 셉니다. 가입 규칙(영문 소문자·숫자·`.`·`_`·`-`)에 맞지 않는 아이디는 DB 콜레이션이 같게 보는 값(악센트·전각 문자 등)이어도 없는 아이디로 처리합니다. 아이디·비밀번호를 확인한 모든 시도는 로그인 이력(입력 아이디·회원·시각·IP·결과)에 남습니다. 단, 요청 형식 오류(항목 누락·빈 값·아이디 100자 초과·비밀번호 128자 초과)로 400 `VALIDATION_ERROR`를 받은 요청은 계정을 확인하기 전에 거부되므로 로그인 시도로 보지 않아 이력과 실패 수에 넣지 않습니다(128자를 넘는 비밀번호는 가입 규칙상 맞을 수 없습니다). `Origin` 거부(403 `ORIGIN_NOT_ALLOWED`)도 같습니다.
+- 개인정보: 비밀번호는 Argon2id 해시만, 이메일·휴대전화는 `PII_ENCRYPTION_KEY`(Fernet)로 암호화해 저장하고, 이메일 중복은 소문자로 정규화한 이메일의 HMAC-SHA256(`EMAIL_HMAC_KEY`) 고유 제약으로 막습니다. 응답·로그에는 비밀번호·해시·토큰을 넣지 않습니다.
+- 주기 작업 `token_cleanup`(1시간마다): 만료되거나 폐기된 지 7일이 지난 리프레시 토큰·묶음을 지웁니다.
 
 ### API 공통 계약
 
 - 오류 응답: `{"code": "...", "message": "..."}`, 고칠 수 있는 오류에는 `field` 또는 `row`가 붙습니다. 입력 검증 실패는 422가 아니라 **400**입니다. 서버 내부 오류는 `{"code": "INTERNAL_ERROR", "message": "...", "trace_id": "..."}`만 줍니다. 오류 코드표는 `backend/app/core/errors.py`의 `ERROR_CATALOG`입니다.
+- 동시 수정: 같은 정보를 동시에 바꾸는 요청이 DB 잠금 충돌(교착·잠금 대기 초과·MariaDB 스냅숏 충돌 1020)로 처리되지 못하면 500이 아니라 409 `CONCURRENT_UPDATE`를 줍니다. 아무것도 바뀌지 않았으므로 같은 요청을 다시 보내면 됩니다. 로그아웃·토큰 갱신·시드 명령은 서버가 먼저 몇 번 다시 시도합니다.
 - 날짜·시간: 입력·응답 모두 `YYYY-MM-DD HH:mm:ss`(KST). 다른 형식은 400 `INVALID_DATETIME`. 범위는 `시작 <= 값 < 종료`이고 시작 >= 종료면 400 `INVALID_RANGE`.
 - 목록: 조회 조건과 `page`(1~100000)·`size`(1~100)를 POST 본문으로 받고, `{items, total, page, size}`로 응답합니다.
 
@@ -140,8 +166,12 @@ backend/
 │   ├── api.py             # /api/v1 라우터 모음
 │   ├── models.py          # Alembic이 보는 모델 모음
 │   ├── jobs.py            # 주기 작업 등록 지점
-│   ├── core/              # 설정·DB·ORM 믹스인·오류·KST·목록·로그·스케줄러 공통 모듈
-│   └── health/            # 기능 폴더 예: router·service·repository·schemas
+│   ├── cli.py             # 콘솔 명령: seed(역할 시드), create-superadmin(최초 최고관리자)
+│   ├── core/              # 설정·DB·ORM 믹스인·오류·KST·목록·로그·스케줄러·시계·암호화 공통 모듈
+│   ├── health/            # 기능 폴더 예: router·service·repository·schemas
+│   ├── auth/              # 가입·로그인·토큰 쿠키·로그아웃·인증 의존성·임시 비밀번호 변경
+│   ├── members/           # 역할·회원·회원 이력 모델, 입력 규칙, 회원 생성
+│   └── me/                # 내 정보 조회·수정, 비밀번호 변경
 ├── alembic/               # 마이그레이션
 ├── scripts/               # init_env.py(.env 생성), setup_local_db.py(DB·계정 준비)
 └── tests/                 # pytest + TestClient (conftest.py에 client·db_session 픽스처)
@@ -160,5 +190,26 @@ backend/
 ---
 
 ## 최초 관리자 생성과 샘플 CSV 적재
+
+### 최초 관리자 생성
+
+마이그레이션(`uv run alembic upgrade head`) 뒤 `backend/`에서 실행합니다. 두 명령 모두 `.env`의 `DATABASE_URL`(개발 DB)에 씁니다.
+
+```bash
+cd backend
+
+# 1) 역할 시드: 최고관리자·중간관리자·일반 관리자·사용자 4개. 여러 번(동시에) 실행해도 결과가 같습니다.
+uv run python -m app.cli seed
+
+# 2) 최초 최고관리자 1명 생성: 콘솔에서 아이디·표시 이름·이메일·비밀번호(getpass, 두 번)를 묻습니다.
+uv run python -m app.cli create-superadmin
+```
+
+- 콘솔 대신 환경 변수로 넘길 수도 있습니다: `SUPERADMIN_LOGIN_ID`, `SUPERADMIN_DISPLAY_NAME`, `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD`. 없는 값만 콘솔에서 묻고, 콘솔이 아닌 곳(파이프·CI)에서 값이 빠지면 종료 코드 2로 끝납니다. 비밀번호를 환경 변수로 넘겼다면 실행 뒤 셸 기록·환경에서 지우세요(`.env`에는 넣지 않습니다).
+- 가입과 같은 규칙으로 검증합니다(아이디 형식, 이메일, 비밀번호 12~128자). 기본 비밀번호는 없고, 평문 비밀번호는 저장·출력하지 않습니다(Argon2id 해시만 저장).
+- 최고관리자는 1명으로 고정입니다(K7). 이미 있으면 새로 만들거나 비밀번호를 덮어쓰지 않고 안내만 출력한 뒤 0으로 끝납니다. 다른 아이디로 다시 실행해도 두 번째 최고관리자는 생기지 않습니다.
+- 최고관리자는 관리자 로그인(`POST /api/v1/auth/admin-login`)을 씁니다. 사용자 로그인(`/api/v1/auth/login`)으로 들어오면 403 `LOGIN_PORTAL_MISMATCH`입니다.
+
+### 샘플 CSV 적재
 
 이후 작성합니다.

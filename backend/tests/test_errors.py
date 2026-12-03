@@ -3,11 +3,13 @@ import logging
 import re
 from pathlib import Path
 
+import pymysql
 import pytest
 from fastapi import APIRouter, FastAPI, HTTPException, Query
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.core.config import get_settings
 from app.core.db import DbSession
@@ -94,6 +96,12 @@ def boom() -> None:
 @router.get("/bad-sql")
 def bad_sql(db: DbSession) -> None:
     db.execute(text("SELECT secret_column FROM no_such_table_xyz WHERE password = 'hunter2'"))
+
+
+@router.post("/db-error/{code}")
+def db_error(code: int) -> None:
+    statement = "UPDATE member SET password_hash = 'hunter2' WHERE secret_column = 1"
+    raise OperationalError(statement, {}, pymysql.err.OperationalError(code, "Record has changed"))
 
 
 @pytest.fixture
@@ -330,6 +338,32 @@ def test_sql_error_returns_500_without_sql(test_client: TestClient) -> None:
     assert response.status_code == 500
     assert set(response.json()) == {"code", "message", "trace_id"}
     for leaked in ("SELECT", "no_such_table_xyz", "secret_column", "hunter2", "ProgrammingError"):
+        assert leaked not in response.text
+
+
+@pytest.mark.parametrize("code", [1020, 1205, 1213])
+def test_db_lock_conflict_is_409_concurrent_update_without_sql(
+    test_client: TestClient, code: int
+) -> None:
+    response = test_client.post(f"/api/v1/_test/db-error/{code}")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "code": "CONCURRENT_UPDATE",
+        "message": ERROR_CATALOG[ErrorCode.CONCURRENT_UPDATE].message,
+    }
+    for leaked in ("UPDATE member", "password_hash", "hunter2", "secret_column", "Record has"):
+        assert leaked not in response.text
+    assert re.search(rf"DB 잠금 충돌로 처리하지 못함\({code}\)", _read_log())
+
+
+def test_other_db_operational_error_stays_500(test_client: TestClient) -> None:
+    response = test_client.post("/api/v1/_test/db-error/2013")  # 연결 끊김
+
+    assert response.status_code == 500
+    assert set(response.json()) == {"code", "message", "trace_id"}
+    assert response.json()["code"] == "INTERNAL_ERROR"
+    for leaked in ("UPDATE member", "hunter2", "OperationalError"):
         assert leaked not in response.text
 
 

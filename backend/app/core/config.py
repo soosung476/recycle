@@ -8,6 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
+from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
@@ -27,6 +28,8 @@ class LogSettings(BaseSettings):
         env_file=ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
+        # 설정 오류 메시지(기동 실패 로그)에 입력값(비밀 키·DB URL)을 싣지 않는다.
+        hide_input_in_errors=True,
     )
 
     # 상대 경로는 backend/ 기준
@@ -44,7 +47,7 @@ class Settings(LogSettings):
     database_url: SecretStr
     test_database_url: SecretStr
 
-    # 비밀 키: 이후 스토리(JWT·개인정보 암호화·이메일 HMAC)에서 쓴다.
+    # 비밀 키: JWT 서명(HS256), 개인정보 암호화(Fernet 키 형식), 이메일 중복 검사 HMAC
     jwt_secret_key: SecretStr = Field(min_length=32)
     pii_encryption_key: SecretStr = Field(min_length=32)
     email_hmac_key: SecretStr = Field(min_length=32)
@@ -75,6 +78,19 @@ class Settings(LogSettings):
     def _reject_placeholder(cls, value: SecretStr) -> SecretStr:
         if value.get_secret_value().startswith("<"):
             raise ValueError(".env.example의 자리표시자를 실제 값으로 바꾸세요.")
+        return value
+
+    @field_validator("pii_encryption_key")
+    @classmethod
+    def _require_fernet_key(cls, value: SecretStr) -> SecretStr:
+        # 잘못된 키로 기동한 뒤 첫 가입에서 500이 나지 않도록 기동 때 확인한다(값은 싣지 않음).
+        try:
+            Fernet(value.get_secret_value())
+        except (ValueError, TypeError):
+            raise ValueError(
+                "PII_ENCRYPTION_KEY는 Fernet 키(32바이트를 URL-safe base64로 인코딩한 값)여야 "
+                "합니다. scripts/init_env.py가 만든 값을 쓰세요."
+            ) from None
         return value
 
 

@@ -4,11 +4,14 @@
 - 입력 검증 실패(`RequestValidationError`)는 422 대신 400이며, 입력 원문·비밀번호를 담지 않는다.
 - 처리되지 않은 예외는 500 `{code: "INTERNAL_ERROR", message, trace_id}`만 준다
   (`app.core.middleware.RequestContextMiddleware`가 처리하고 로그에만 상세를 남긴다).
+- DB 잠금 충돌(교착·잠금 대기 초과·스냅숏 뒤에 바뀐 행, `app.core.db.is_lock_conflict`)은 다시
+  시도하면 되므로 500 대신 409 `CONCURRENT_UPDATE`로 답한다(트랜잭션은 롤백되어 바뀐 것이 없다).
 
 `ERROR_CATALOG`가 API 명세서의 오류 코드표다. 이후 스토리는 코드를 여기에 추가하고
 `BadRequestError`·`ConflictError` 등에 `code=`로 넘긴다. HTTP 상태는 항상 코드표에서 정한다.
 """
 
+import logging
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -18,7 +21,12 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.db import db_error_code, is_lock_conflict
+
+logger = logging.getLogger(__name__)
 
 
 class ErrorCode(StrEnum):
@@ -31,8 +39,18 @@ class ErrorCode(StrEnum):
     NOT_FOUND = "NOT_FOUND"
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
     CONFLICT = "CONFLICT"
+    CONCURRENT_UPDATE = "CONCURRENT_UPDATE"
     INTERNAL_ERROR = "INTERNAL_ERROR"
     DB_UNAVAILABLE = "DB_UNAVAILABLE"
+    # 인증·내 정보(스토리 ②)
+    CURRENT_PASSWORD_MISMATCH = "CURRENT_PASSWORD_MISMATCH"
+    LOGIN_FAILED = "LOGIN_FAILED"
+    LOGIN_PORTAL_MISMATCH = "LOGIN_PORTAL_MISMATCH"
+    PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED"
+    PASSWORD_CHANGE_NOT_REQUIRED = "PASSWORD_CHANGE_NOT_REQUIRED"
+    ORIGIN_NOT_ALLOWED = "ORIGIN_NOT_ALLOWED"
+    DUPLICATE_LOGIN_ID = "DUPLICATE_LOGIN_ID"
+    DUPLICATE_EMAIL = "DUPLICATE_EMAIL"
 
 
 @dataclass(frozen=True)
@@ -51,10 +69,31 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
     ErrorCode.NOT_FOUND: ErrorSpec(404, "대상을 찾을 수 없습니다."),
     ErrorCode.METHOD_NOT_ALLOWED: ErrorSpec(405, "허용되지 않는 요청 방식입니다."),
     ErrorCode.CONFLICT: ErrorSpec(409, "다른 데이터와 충돌합니다."),
+    # DB 잠금 충돌(같은 행을 동시에 바꾸는 요청). 바뀐 것이 없으므로 같은 요청을 다시 보내면 된다.
+    ErrorCode.CONCURRENT_UPDATE: ErrorSpec(
+        409, "다른 요청이 같은 정보를 동시에 바꾸고 있어 처리하지 못했습니다. 다시 시도하세요."
+    ),
     ErrorCode.INTERNAL_ERROR: ErrorSpec(
         500, "서버에서 오류가 발생했습니다. 잠시 후 다시 시도하고, 계속되면 추적 ID를 알려 주세요."
     ),
     ErrorCode.DB_UNAVAILABLE: ErrorSpec(503, "DB에 연결할 수 없습니다. 잠시 후 다시 시도하세요."),
+    ErrorCode.CURRENT_PASSWORD_MISMATCH: ErrorSpec(400, "현재 비밀번호가 올바르지 않습니다."),
+    # 없는 아이디·틀린 비밀번호·잠김·비활성·삭제 계정 모두 같은 코드·문구(계정 상태를 드러내지 않음)
+    ErrorCode.LOGIN_FAILED: ErrorSpec(
+        401,
+        "아이디 또는 비밀번호를 확인하세요. 같은 아이디로 5회 연속 실패하면 15분 동안 "
+        "로그인할 수 없습니다.",
+    ),
+    ErrorCode.LOGIN_PORTAL_MISMATCH: ErrorSpec(403, "이 계정은 다른 로그인 화면을 사용합니다."),
+    ErrorCode.PASSWORD_CHANGE_REQUIRED: ErrorSpec(
+        403, "임시 비밀번호를 새 비밀번호로 변경한 뒤 이용할 수 있습니다."
+    ),
+    ErrorCode.PASSWORD_CHANGE_NOT_REQUIRED: ErrorSpec(
+        403, "임시 비밀번호 변경 대상이 아닙니다. 내 정보에서 비밀번호를 변경하세요."
+    ),
+    ErrorCode.ORIGIN_NOT_ALLOWED: ErrorSpec(403, "허용되지 않은 출처의 요청입니다."),
+    ErrorCode.DUPLICATE_LOGIN_ID: ErrorSpec(409, "이미 사용 중인 아이디입니다."),
+    ErrorCode.DUPLICATE_EMAIL: ErrorSpec(409, "이미 사용 중인 이메일입니다."),
 }
 
 
@@ -275,10 +314,26 @@ async def _http_exception_handler(_: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content=error_body(code), headers=exc.headers)
 
 
+async def _db_operational_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """잠금 충돌은 409 `CONCURRENT_UPDATE`. 그 밖의 DB 오류(연결 끊김 등)는 다시 던져
+    `UnhandledErrorMiddleware`가 500으로 바꾸고 상세를 로그에 남긴다."""
+    assert isinstance(exc, OperationalError)
+    if not is_lock_conflict(exc):
+        raise exc
+    logger.warning(
+        "DB 잠금 충돌로 처리하지 못함(%s): %s %s",
+        db_error_code(exc),
+        request.method,
+        request.url.path,
+    )
+    return error_response(ErrorCode.CONCURRENT_UPDATE)
+
+
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _request_validation_handler)
     app.add_exception_handler(AppError, _app_error_handler)
     app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    app.add_exception_handler(OperationalError, _db_operational_error_handler)
 
 
 def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:

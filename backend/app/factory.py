@@ -1,4 +1,4 @@
-"""FastAPI 앱 조립: 설정·로깅·미들웨어(CORS·추적 ID)·오류 처리기·라우터·스케줄러 lifespan."""
+"""FastAPI 앱 조립: 설정·로깅·미들웨어(추적 ID·CORS·출처 검사)·오류 처리기·라우터·스케줄러."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -12,6 +12,7 @@ from app.core.errors import install_error_handlers
 from app.core.log import setup_logging
 from app.core.middleware import (
     TRACE_ID_HEADER,
+    OriginCheckMiddleware,
     RequestContextMiddleware,
     UnhandledErrorMiddleware,
 )
@@ -43,10 +44,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     install_error_handlers(app)
 
-    # 나중에 추가한 미들웨어가 바깥쪽이다(바깥 -> 안: 추적 ID -> CORS -> 500 변환).
+    # 나중에 추가한 미들웨어가 바깥쪽이다(바깥 -> 안: 추적 ID -> CORS -> 출처 검사 -> 500 변환).
     # 추적 ID·접근 로그를 CORS 바깥에 두어 CORS가 직접 답하는 사전 요청에도 추적 ID가 붙고,
-    # 500 변환을 CORS 안쪽에 두어 500 응답에도 CORS 헤더가 붙는다.
+    # 출처 검사·500 변환을 CORS 안쪽에 두어 그 응답에도 CORS 헤더가 붙는다.
     app.add_middleware(UnhandledErrorMiddleware)
+    app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.cors_allow_origins)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allow_origins,

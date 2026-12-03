@@ -14,7 +14,6 @@ from app.core.scheduler import (
     start_scheduler,
 )
 from app.factory import create_app
-from app.jobs import register_jobs
 
 LOCK = "pytest_lock"
 
@@ -128,9 +127,3 @@ def test_lifespan_starts_and_stops_scheduler_when_enabled() -> None:
         assert scheduler is not None and scheduler.running
 
     assert not scheduler.running
-
-
-def test_register_jobs_has_no_jobs_yet() -> None:
-    scheduler = BackgroundScheduler()
-    register_jobs(scheduler)
-    assert scheduler.get_jobs() == []

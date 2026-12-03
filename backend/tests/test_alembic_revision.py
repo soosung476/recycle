@@ -12,6 +12,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from app.core.config import BACKEND_DIR
 
@@ -35,12 +36,13 @@ def test_new_revision_passes_ruff_check_and_format(tmp_path: Path) -> None:
         ignore=shutil.ignore_patterns("__pycache__"),
     )
     config = Config(str(tmp_path / "alembic.ini"))
+    head = ScriptDirectory.from_config(config).get_current_head()
 
     command.revision(config, message="probe revision", rev_id="0999")
 
     [revision] = (tmp_path / "alembic" / "versions").glob("0999_*.py")
     source = revision.read_text(encoding="utf-8")
-    assert 'down_revision: str | Sequence[str] | None = "0001"' in source
+    assert f'down_revision: str | Sequence[str] | None = "{head}"' in source
     assert "import sqlalchemy as sa" not in source  # 쓰지 않는 import는 훅이 지운다
 
     project_config = str(BACKEND_DIR / "pyproject.toml")

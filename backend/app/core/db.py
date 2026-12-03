@@ -4,19 +4,32 @@
 - 새 DB 연결마다 `SET time_zone = '+09:00'`을 실행한다(이벤트 리스너).
 - 라우터는 `db: DbSession`(= `Annotated[Session, Depends(get_db)]`)으로 세션을 받는다.
   커밋은 서비스 계층이 명시적으로 하고, 예외가 나면 롤백한 뒤 세션을 닫는다.
+
+동시 쓰기와 잠금 충돌(MariaDB 기본 REPEATABLE READ, `innodb_snapshot_isolation=ON`):
+- 트랜잭션의 첫 일반 SELECT가 스냅숏을 만들고, 그 뒤에 다른 트랜잭션이 커밋한 행을 이 트랜잭션이
+  잠그거나(`FOR UPDATE`) 고치면(UPDATE·DELETE) 1020 오류가 난다. 잠금 문장(`FOR UPDATE`·UPDATE)은
+  스냅숏을 만들지 않으므로, 다른 요청과 겹치기 쉬운 쓰기는 앞선 조회 트랜잭션을 끝낸(rollback) 뒤
+  새 트랜잭션의 첫 문장을 잠금 문장으로 시작한다(예: 로그아웃·토큰 갱신).
+- 트랜잭션 하나로 끝나는 쓰기는 `retry_on_conflict`로 감싸 잠금 충돌(1020·1205·1213)이면 롤백하고
+  처음부터 다시 한다.
+- 그래도 남는 잠금 충돌은 API에서 409 `CONCURRENT_UPDATE`(다시 시도)로 응답한다
+  (`app.core.errors`의 처리기). 다른 DB 오류는 500이다.
 """
 
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 from typing import Annotated, Any
 
 from fastapi import Depends
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import ArgumentError
+from sqlalchemy.exc import ArgumentError, DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 SESSION_TIME_ZONE = "+09:00"
 
@@ -64,6 +77,50 @@ def get_db() -> Iterator[Session]:
 
 
 DbSession = Annotated[Session, Depends(get_db)]
+
+# 트랜잭션 전체를 롤백한 뒤 처음부터 다시 하면 되는 MariaDB 잠금 충돌 오류 번호:
+# 1213 교착, 1205 잠금 대기 시간 초과, 1020 스냅숏 뒤에 바뀐 행 잠금(innodb_snapshot_isolation)
+LOCK_CONFLICT_ERROR_CODES = frozenset({1020, 1205, 1213})
+
+
+LOCK_CONFLICT_ATTEMPTS = 3
+
+
+def db_error_code(exc: DBAPIError) -> int | None:
+    """드라이버 오류 번호(예: 1213). 없으면 None."""
+    args = getattr(exc.orig, "args", ())
+    return args[0] if args and isinstance(args[0], int) else None
+
+
+def is_lock_conflict(exc: DBAPIError) -> bool:
+    return db_error_code(exc) in LOCK_CONFLICT_ERROR_CODES
+
+
+def retry_on_conflict[T](
+    db: Session,
+    operation: Callable[[], T],
+    *,
+    label: str,
+    attempts: int = LOCK_CONFLICT_ATTEMPTS,
+    should_retry: Callable[[DBAPIError], bool] = is_lock_conflict,
+) -> T:
+    """트랜잭션 하나(커밋까지)인 `operation`을 실행하고, 잠금 충돌이면 롤백한 뒤 처음부터 다시 한다.
+
+    다시 할 때는 새 트랜잭션이므로 그 사이 다른 요청이 커밋한 결과를 본다. `attempts`번 모두
+    실패하거나 다시 해도 소용없는 DB 오류(연결 끊김 등, 커밋 여부를 알 수 없음)면 그 오류를 던진다.
+    """
+    attempt = 1
+    while True:
+        try:
+            return operation()
+        except DBAPIError as exc:
+            db.rollback()
+            if attempt >= attempts or not should_retry(exc):
+                raise
+            logger.warning(
+                "%s DB 충돌(%s): 다시 시도 %d/%d", label, db_error_code(exc), attempt, attempts
+            )
+            attempt += 1
 
 
 class UnsafeTestDatabaseError(RuntimeError):

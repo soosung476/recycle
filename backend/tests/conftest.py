@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from app.core.clock import get_clock
 from app.core.config import BACKEND_DIR, Settings, get_settings
 from app.core.db import (
     UnsafeTestDatabaseError,
@@ -32,7 +33,10 @@ from app.core.db import (
     get_engine,
     get_sessionmaker,
 )
+from app.core.kst import now_kst
 from app.factory import create_app
+from app.members.service import seed_roles
+from tests.auth_support import FakeClock
 
 
 def run_migrations(database_url: str) -> None:
@@ -107,3 +111,18 @@ def app(db_session: Session) -> FastAPI:
 def client(app: FastAPI) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def roles(db_session: Session) -> None:
+    """역할 4개 시드(테스트 트랜잭션 안, 끝나면 롤백)."""
+    seed_roles(db_session)
+    db_session.commit()
+
+
+@pytest.fixture
+def clock(app: FastAPI) -> FakeClock:
+    """앱의 시계를 바꿔 끼운다. `clock.advance(minutes=15)`로 시각을 앞으로 옮긴다."""
+    fake = FakeClock(now_kst())
+    app.dependency_overrides[get_clock] = lambda: fake
+    return fake
