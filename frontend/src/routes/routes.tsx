@@ -10,6 +10,7 @@ import {
   MemberListScreen,
 } from '../features/members/MembersScreens';
 import { PermissionsRoute } from '../features/permissions/PermissionsScreens';
+import { RawDataScreen } from '../features/rawData/RawDataScreens';
 import { ResultsScreen } from '../features/results/ResultsScreens';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { UserHomePage } from '../pages/UserHomePage';
@@ -25,6 +26,7 @@ import {
   ADMIN_PASSWORD_PATH,
   ADMIN_PERMISSIONS_PATH,
   ADMIN_PROFILE_PATH,
+  ADMIN_RAW_DATA_PATH,
   ADMIN_RESULTS_PATH,
   CHANGE_REQUIRED_PATH,
   SIGNUP_PATH,
@@ -44,6 +46,7 @@ const MENU_SCREENS: Partial<Record<string, ReactNode>> = {
   [ADMIN_BINS_PATH]: <BinListScreen area="admin" />,
   [ADMIN_MEMBERS_PATH]: <MemberListScreen />,
   [ADMIN_RESULTS_PATH]: <ResultsScreen />,
+  [ADMIN_RAW_DATA_PATH]: <RawDataScreen />,
   [USER_PROFILE_PATH]: <MyProfilePage area="user" />,
   [USER_PASSWORD_PATH]: <PasswordChangePage area="user" />,
   [ADMIN_PROFILE_PATH]: <MyProfilePage area="admin" />,

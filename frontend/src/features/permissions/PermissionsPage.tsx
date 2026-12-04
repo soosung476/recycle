@@ -1,62 +1,12 @@
-import { useId, type KeyboardEvent } from 'react';
+import { useId } from 'react';
 import { useSearchParams } from 'react-router';
+import { TabList, TabPanel } from '../../components/Tabs';
 import { DelegationsTab } from './DelegationsTab';
 import { HistoryTab } from './HistoryTab';
 import { MenusTab } from './MenusTab';
 import { availableTabs, resolveTab, usePermissionAccess } from './permissionAccess';
 import { PERMISSIONS_MESSAGES, TAB_LABELS, type PermissionTab } from './permissionLabels';
 import { RolesTab } from './RolesTab';
-
-function tabId(idPrefix: string, tab: PermissionTab): string {
-  return `${idPrefix}-tab-${tab}`;
-}
-
-function panelId(idPrefix: string, tab: PermissionTab): string {
-  return `${idPrefix}-panel-${tab}`;
-}
-
-interface TabListProps {
-  idPrefix: string;
-  tabs: readonly PermissionTab[];
-  active: PermissionTab;
-  onSelect: (tab: PermissionTab) => void;
-}
-
-/** 탭 목록(role=tablist). 좌우 화살표·Home·End로 옮기고, 선택한 탭만 Tab 키 순서에 둔다. */
-function PermissionTabList({ idPrefix, tabs, active, onSelect }: TabListProps) {
-  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    let next: number | null = null;
-    if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-    else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = tabs.length - 1;
-    if (next === null) return;
-    event.preventDefault();
-    onSelect(tabs[next]);
-    document.getElementById(tabId(idPrefix, tabs[next]))?.focus();
-  }
-
-  return (
-    <div className="tabs" role="tablist" aria-label="권한·메뉴 관리 구분">
-      {tabs.map((tab, index) => (
-        <button
-          key={tab}
-          type="button"
-          role="tab"
-          id={tabId(idPrefix, tab)}
-          className="tab"
-          aria-selected={tab === active}
-          aria-controls={tab === active ? panelId(idPrefix, tab) : undefined}
-          tabIndex={tab === active ? 0 : -1}
-          onClick={() => onSelect(tab)}
-          onKeyDown={(event) => handleKeyDown(event, index)}
-        >
-          {TAB_LABELS[tab]}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /**
  * 권한·메뉴 관리(S6-2, `/admin/permissions`). 탭: 역할별 권한·위임·권한 이력·메뉴 설정(최고관리자만).
@@ -90,19 +40,20 @@ export function PermissionsPage() {
       {!access.hasMenu && <p className="dashboard-notice">{PERMISSIONS_MESSAGES.menuOnlyNotice}</p>}
       {active && (
         <>
-          <PermissionTabList idPrefix={idPrefix} tabs={tabs} active={active} onSelect={selectTab} />
-          <div
-            role="tabpanel"
-            id={panelId(idPrefix, active)}
-            aria-labelledby={tabId(idPrefix, active)}
-            className="tab-panel"
-            tabIndex={0}
-          >
+          <TabList
+            idPrefix={idPrefix}
+            label="권한·메뉴 관리 구분"
+            tabs={tabs}
+            labels={TAB_LABELS}
+            active={active}
+            onSelect={selectTab}
+          />
+          <TabPanel idPrefix={idPrefix} tab={active}>
             {active === 'roles' && <RolesTab access={access} />}
             {active === 'delegations' && <DelegationsTab access={access} />}
             {active === 'history' && <HistoryTab />}
             {active === 'menus' && <MenusTab />}
-          </div>
+          </TabPanel>
         </>
       )}
     </section>

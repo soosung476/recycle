@@ -24,6 +24,7 @@ import {
 import { mockInspectionSeeds, type MockInspectionRequest } from './inspectionData';
 import { mockHistorySeeds, type MockHistorySeed } from './memberHistoryData';
 import { mockPermissions } from './permissionsData';
+import { mockRawData } from './rawDataStore';
 import { mockResults } from './resultsStore';
 
 /** 액세스 토큰 수명(A4, 8시간) */
@@ -212,6 +213,7 @@ function createMockDb() {
       resetHistory();
       mockPermissions.reset();
       mockResults.reset();
+      mockRawData.reset();
     },
 
     /** 핸들러 호출 횟수와 요청 본문 기록(테스트 확인용) */

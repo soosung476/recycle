@@ -117,5 +117,13 @@ export const ADMIN_RESULT_PATHS = {
     `/api/v1/admin/results/uploads/${encodeURIComponent(uploadId)}/errors.csv`,
 } as const;
 
+/** 별도 데이터 관리 API(S8, 별도 데이터 관리 메뉴 admin_raw_data read). 조회만 있다. */
+export const ADMIN_RAW_DATA_PATHS = {
+  files: '/api/v1/admin/raw-data/files',
+  binsSearch: '/api/v1/admin/raw-data/bins/search',
+  measurementsSearch: '/api/v1/admin/raw-data/measurements/search',
+  collectionsSearch: '/api/v1/admin/raw-data/collections/search',
+} as const;
+
 /** 구역 목록(관리자 3역할, 메뉴 권한 불필요) */
 export const ADMIN_ZONES_PATH = '/api/v1/admin/zones';

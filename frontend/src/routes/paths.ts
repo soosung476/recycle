@@ -32,6 +32,11 @@ export const ADMIN_PERMISSIONS_PATH = '/admin/permissions';
 export const PERMISSIONS_MENU_SETTINGS_URL = `${ADMIN_PERMISSIONS_PATH}?tab=menus`;
 /** 전처리 결과 관리(관리자, S7). 접근 판정은 전처리 결과 관리 메뉴(admin_results)를 따른다. */
 export const ADMIN_RESULTS_PATH = '/admin/results';
+/**
+ * 별도 데이터 관리(관리자, S8). 접근 판정은 별도 데이터 관리 메뉴(admin_raw_data read)를 따른다.
+ * 파일 탭은 쿼리 `file`(master·measurements·collections)에 남긴다.
+ */
+export const ADMIN_RAW_DATA_PATH = '/admin/raw-data';
 /** 조치 요청 관리(관리자, S9 화면 예정) */
 export const ADMIN_REQUESTS_PATH = '/admin/requests';
 
@@ -55,7 +60,7 @@ export const ADMIN_MENU_PATHS = [
   ADMIN_BINS_PATH,
   ADMIN_REQUESTS_PATH,
   ADMIN_RESULTS_PATH,
-  '/admin/raw-data',
+  ADMIN_RAW_DATA_PATH,
   ADMIN_MEMBERS_PATH,
   ADMIN_PERMISSIONS_PATH,
   ADMIN_PROFILE_PATH,

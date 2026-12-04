@@ -914,6 +914,129 @@ export interface BinHourlyItem {
   avg_fill_pct: number;
 }
 
+/* ───────────── 별도 데이터 관리(S8) ─────────────
+ * `/api/v1/admin/raw-data/*`(별도 데이터 관리 메뉴 admin_raw_data read). 관리자 3역할만 쓰고 user는 403이다.
+ * 백엔드 `app/raw_data/schemas.py`와 같은 이름·모양. 조회만 있고 원본 등록·수정·삭제는 없다(적재는 콘솔 명령).
+ * 필터: ID·코드·분류는 정확히 일치(대소문자 구분), 이름은 부분 일치(대소문자 무시), 수치는 최소·최대 포함,
+ * 시각은 `시작 <= 값 < 종료`, 모두 AND. 문자열은 앞뒤 공백을 지우고 빈 값은 조건 없음. 알 수 없는 필드는 400.
+ */
+
+/** 원본 파일 종류(master·measurements·collections) */
+export type RawKind = 'master' | 'measurements' | 'collections';
+
+/** 적재 기록 1건(파일 1개를 한 번 적재한 결과) */
+export interface RawDataLoadItem {
+  id: string;
+  /** 원래 파일명 */
+  file_name: string;
+  loaded_at: string;
+  /** 파일의 데이터 행 수(헤더·빈 줄 제외) */
+  total_rows: number;
+  /** 적재한 행 수 */
+  inserted: number;
+  /** 같은 ID·같은 값이라 건너뛴 행 수 */
+  duplicates: number;
+  /** 같은 ID·다른 값이라 기존 행을 유지한 행 수 */
+  conflicts: number;
+  /** 형식 오류·기준에 없는 수거함 행 수 */
+  errors: number;
+}
+
+/** 원본 파일 종류 1개(파일 탭 하나) */
+export interface RawDataFile {
+  kind: RawKind;
+  /** 로컬 DB 테이블(raw_bins·raw_bin_measurements·raw_bin_collections) */
+  table: string;
+  /** CSV 헤더(명세 2절 순서, 검색 항목 필드와 같다) */
+  headers: string[];
+  /** 테이블의 원본 행 수 */
+  row_count: number;
+  /** 마지막 적재 시각(적재 전이면 null) */
+  last_loaded_at: string | null;
+  /** 적재 기록(최신순) */
+  loads: RawDataLoadItem[];
+}
+
+/** GET /api/v1/admin/raw-data/files */
+export interface RawDataFilesResponse {
+  /** master·measurements·collections 순 */
+  files: RawDataFile[];
+}
+
+/** POST .../raw-data/bins/search 본문(master). bin_id 오름차순. 기간은 적재 시각 */
+export interface RawBinSearchRequest {
+  loaded_from?: string | null;
+  loaded_to?: string | null;
+  /** 정확히 일치(50자 이하) */
+  bin_id?: string | null;
+  /** 부분 일치(100자 이하) */
+  bin_name?: string | null;
+  /** 정확히 일치(50자 이하) */
+  zone_id?: string | null;
+  /** 부분 일치(100자 이하) */
+  zone_name?: string | null;
+  /** 정확히 일치(50자 이하) */
+  bin_type?: string | null;
+  threshold_min?: number | null;
+  threshold_max?: number | null;
+  page: number;
+  size: number;
+}
+
+/** POST .../raw-data/measurements/search 본문. 측정 시각 내림차순(같으면 measurement_id 오름차순) */
+export interface RawMeasurementSearchRequest {
+  measured_from?: string | null;
+  measured_to?: string | null;
+  measurement_id?: string | null;
+  bin_id?: string | null;
+  fill_min?: number | null;
+  fill_max?: number | null;
+  page: number;
+  size: number;
+}
+
+/** POST .../raw-data/collections/search 본문. 수거 시각 내림차순(같으면 collection_id 오름차순) */
+export interface RawCollectionSearchRequest {
+  collected_from?: string | null;
+  collected_to?: string | null;
+  collection_id?: string | null;
+  bin_id?: string | null;
+  page: number;
+  size: number;
+}
+
+/** 원본 행의 출처: 입력 파일명·입력 행 번호(헤더가 1행)·적재 시각 */
+interface RawSource {
+  file_name: string;
+  source_row: number;
+  loaded_at: string;
+}
+
+/** master(raw_bins) 1행 */
+export interface RawBinItem extends RawSource {
+  bin_id: string;
+  bin_name: string;
+  zone_id: string;
+  zone_name: string;
+  bin_type: string;
+  threshold_pct: number;
+}
+
+/** 측정(raw_bin_measurements) 1행 */
+export interface RawMeasurementItem extends RawSource {
+  measurement_id: string;
+  bin_id: string;
+  measured_at: string;
+  fill_pct: number;
+}
+
+/** 수거(raw_bin_collections) 1행 */
+export interface RawCollectionItem extends RawSource {
+  collection_id: string;
+  bin_id: string;
+  collected_at: string;
+}
+
 /** 서버 오류 본문 */
 export interface ApiErrorBody {
   code: string;

@@ -76,9 +76,9 @@ describe('라우팅과 접근 제어', () => {
 
   it('권한 메뉴에 있는 경로는 메뉴 이름의 준비 중 화면을 보여 준다', async () => {
     mockDb.signIn(mockSuperAdmin);
-    renderApp('/admin/raw-data');
+    renderApp('/admin/requests');
 
-    expect(await screen.findByRole('heading', { name: '별도 데이터 관리' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '조치 요청 관리' })).toBeInTheDocument();
     expect(screen.getByText('준비 중인 화면입니다.')).toBeInTheDocument();
   });
 

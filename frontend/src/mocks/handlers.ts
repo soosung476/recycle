@@ -7,6 +7,7 @@ import {
   ADMIN_MEMBER_PATHS,
   ADMIN_MENU_SETTINGS_PATHS,
   ADMIN_PERMISSION_PATHS,
+  ADMIN_RAW_DATA_PATHS,
   ADMIN_RESULT_PATHS,
   ADMIN_ZONES_PATH,
   API_BASE_URL,
@@ -23,7 +24,7 @@ import {
   type Role,
 } from '../api/types';
 import { formatKst } from '../lib/kst';
-import { findMenuByPath } from '../routes/paths';
+import { ADMIN_RAW_DATA_PATH, findMenuByPath } from '../routes/paths';
 import {
   validatePasswordChange,
   validateProfileUpdate,
@@ -71,6 +72,7 @@ import {
   updateDelegation,
   updateMenu,
 } from './permissionsMock';
+import { mockRawData, type MockRawOutcome } from './rawDataStore';
 import { mockResults, type MockResultsOutcome } from './resultsStore';
 
 export function apiUrl(path: string): string {
@@ -634,6 +636,49 @@ const resultHandlers = [
   }),
 ];
 
+export type RawDataCallName = 'files' | 'bins' | 'measurements' | 'collections';
+
+/** 별도 데이터 관리 호출 기록 키: `admin-raw-data:<name>`(예: `admin-raw-data:bins`). 검색은 요청 본문도 남긴다. */
+export function rawDataCallKey(name: RawDataCallName): string {
+  return `admin-raw-data:${name}`;
+}
+
+/** 별도 데이터 관리 API: 관리자 역할(user 403) + 별도 데이터 관리 메뉴의 read 실행권 */
+function rawDataAccount(): MockAccount | Response {
+  const account = adminAccount();
+  if (account instanceof Response) return account;
+  const menu = findMenuByPath(mockDb.menusFor(account.user.role), ADMIN_RAW_DATA_PATH);
+  return menu?.actions.includes('read') ? account : forbidden();
+}
+
+function rawDataResponse<T extends object>(outcome: MockRawOutcome<T>) {
+  if (outcome.ok) return HttpResponse.json(outcome.data);
+  return errorResponse(outcome.status, outcome.body);
+}
+
+function rawSearchHandler(path: string, name: RawDataCallName, search: (body: unknown) => MockRawOutcome<object>) {
+  return http.post(apiUrl(path), async ({ request }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(rawDataCallKey(name), body);
+    const account = rawDataAccount();
+    if (account instanceof Response) return account;
+    return rawDataResponse(search(body));
+  });
+}
+
+/** 별도 데이터 관리(S8): 파일 목록·파일별 검색(조회만) */
+const rawDataHandlers = [
+  http.get(apiUrl(ADMIN_RAW_DATA_PATHS.files), () => {
+    mockDb.recordCall(rawDataCallKey('files'));
+    const account = rawDataAccount();
+    if (account instanceof Response) return account;
+    return HttpResponse.json(mockRawData.files());
+  }),
+  rawSearchHandler(ADMIN_RAW_DATA_PATHS.binsSearch, 'bins', (body) => mockRawData.searchBins(body)),
+  rawSearchHandler(ADMIN_RAW_DATA_PATHS.measurementsSearch, 'measurements', (body) => mockRawData.searchMeasurements(body)),
+  rawSearchHandler(ADMIN_RAW_DATA_PATHS.collectionsSearch, 'collections', (body) => mockRawData.searchCollections(body)),
+];
+
 export const handlers = [
   loginHandler(AUTH_PATHS.login, 'login', (role) => role === 'user'),
   loginHandler(AUTH_PATHS.adminLogin, 'admin-login', (role) => isAdminRole(role)),
@@ -794,4 +839,5 @@ export const handlers = [
   ...memberHandlers,
   ...permissionHandlers,
   ...resultHandlers,
+  ...rawDataHandlers,
 ];
