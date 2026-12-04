@@ -173,6 +173,43 @@ describe('점검 요청(AC-8)', () => {
     expect(inspectionBodies()).toEqual([{ bin_id: FREE_BIN, reason: '센서 값을 확인해 주세요.' }]);
   });
 
+  it('(S4 권고) 제출 중에는 점검 요청 버튼이 잠겨 다시 눌러도 요청이 한 번만 가고, 응답 뒤 결과를 보인다', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let posts = 0;
+    server.use(
+      http.post(apiUrl(INSPECTION_REQUESTS_PATH), async ({ request }) => {
+        posts += 1;
+        mockDb.recordCall(binsCallKey('user', 'inspection-requests'), await request.clone().json());
+        await gate;
+        return HttpResponse.json(
+          { code: 'INSPECTION_REQUEST_OPEN', message: '이 수거함에는 처리 중인 점검 요청이 있습니다.' },
+          { status: 409 },
+        );
+      }),
+    );
+    const { user } = await openFreeBin();
+    await user.type(reasonInput(), '센서 값을 확인해 주세요.');
+    expect(submitButton()).toBeEnabled();
+
+    await user.click(submitButton());
+
+    await waitFor(() => expect(submitButton()).toBeDisabled());
+    expect(posts).toBe(1);
+    await user.click(submitButton());
+    fireEvent.submit(submitButton().closest('form')!);
+    expect(posts).toBe(1);
+
+    release();
+
+    expect(await within(inspectionCard()).findByRole('alert')).toBeInTheDocument();
+    expect(submitButton()).toBeEnabled();
+    expect(posts).toBe(1);
+    expect(inspectionBodies()).toHaveLength(1);
+  });
+
   it('(④) 409 뒤 다시 불러온 상세가 처리 중이면 폼 대신 안내와 작성한 사유를 보인다', async () => {
     const message = '이 수거함에는 처리 중인 점검 요청이 있습니다.';
     server.use(

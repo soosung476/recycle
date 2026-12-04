@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { useId, type ReactNode } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
 import { toApiError } from '../../api/errors';
 import { isAdminRole, type AdminMemberDetail, type Role } from '../../api/types';
 import { useAppSelector } from '../../app/hooks';
@@ -24,7 +24,8 @@ import { MemberHistoryCard } from './MemberHistoryCard';
 import { assignableRoles } from './memberRules';
 import { useMemberDetailQuery } from './membersApi';
 import { MEMBERS_MESSAGES } from './membersMessages';
-import { MEMBER_LIST_RETURN_STATE, memberNoticeOf, memberNoticeState } from './membersSlice';
+import { MEMBER_LIST_RETURN_STATE, memberNoticeState } from './membersSlice';
+import { useMemberNotice } from './useMemberNotice';
 import { MemberZonesCard } from './MemberZonesCard';
 
 const QUERY_OPTIONS = { refetchOnMountOrArgChange: true } as const;
@@ -119,10 +120,10 @@ export function MemberDetailPage() {
   const { memberId = '' } = useParams();
   const titleId = useId();
   const navigate = useNavigate();
-  const location = useLocation();
   const currentUser = useAppSelector(selectCurrentUser);
   const actions = useMemberMenuActions();
-  const [notice] = useState(() => memberNoticeOf(location.state));
+  // 등록 완료 안내는 이 화면을 열 때 한 번만 보이고, 뒤로·앞으로 가기로 돌아와도 다시 보이지 않는다.
+  const [notice] = useMemberNotice();
 
   const detailQuery = useMemberDetailQuery(memberId, QUERY_OPTIONS);
   const detail = detailQuery.currentData;

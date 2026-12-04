@@ -8,6 +8,7 @@ import { http, HttpResponse } from 'msw';
 import { expect } from 'vitest';
 import { AUTH_PATHS } from '../api/config';
 import type { BinSortKey, MenuNode } from '../api/types';
+import { stripLikeServer } from '../lib/strip';
 import { mockResultSets, mockZones, type MockLatestRow } from '../mocks/dashboardData';
 import { mockDb } from '../mocks/db';
 import { mockZoneAssignmentSeeds, type MockAccount } from '../mocks/fixtures';
@@ -152,7 +153,7 @@ export function expectedConditionRows(periodStart: string, query: ExpectedQuery)
   if (!set) throw new Error(`목 결과 묶음이 없습니다: ${periodStart}`);
   const openBins = seedOpenBins();
   for (const binId of query.extraOpenBins ?? []) openBins.add(binId);
-  const keyword = (query.keyword ?? '').trim().toLowerCase();
+  const keyword = stripLikeServer(query.keyword ?? '').toLowerCase();
   const rows: ExpectedBin[] = [];
   for (const row of set.latest) {
     if (!query.zoneIds.includes(row.zone_id)) continue;

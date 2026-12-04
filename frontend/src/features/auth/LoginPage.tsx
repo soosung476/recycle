@@ -1,8 +1,8 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router';
 import { isTransientError } from '../../api/errors';
 import type { ApiError, AuthSession } from '../../api/types';
-import { useAppDispatch } from '../../app/hooks';
+import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { FormAlert } from '../../components/form/FormAlert';
 import { FormField } from '../../components/form/FormField';
@@ -16,6 +16,7 @@ import { useFormValues } from '../../components/form/useFormValues';
 import { AuthCardLayout } from '../../components/layout/AuthCardLayout';
 import { SIGNUP_PATH, type Area } from '../../routes/paths';
 import { normalizeLoginId, VALIDATION_MESSAGES } from '../account/validation';
+import { selectSessionEnd, sessionEndAcknowledged } from './authSlice';
 import { completeLogin, login } from './authThunks';
 import { LOGIN_NOTICE_MESSAGES, loginNoticeFromState } from './loginNotice';
 
@@ -43,6 +44,7 @@ export function LoginPage({ area }: { area: Area }) {
   const dispatch = useAppDispatch();
   const location = useLocation();
   const notice = loginNoticeFromState(location.state);
+  const sessionEnd = useAppSelector(selectSessionEnd);
   const {
     bind,
     clear,
@@ -58,6 +60,12 @@ export function LoginPage({ area }: { area: Area }) {
   const idPrefix = useId();
   const titleId = `${idPrefix}-title`;
   const isAdmin = area === 'admin';
+
+  // 세션 종료 안내는 라우트 가드가 이 화면으로 처음 보낼 때 한 번만 넘긴다. 이 화면에 왔으면 종료 정보를 비워
+  // 이후 보호 경로를 다시 열어 돌아와도 안내가 반복되지 않게 한다(이번 화면의 안내는 라우터 state로 유지된다).
+  useEffect(() => {
+    if (sessionEnd) dispatch(sessionEndAcknowledged());
+  }, [dispatch, sessionEnd]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -16,7 +16,7 @@ function DashboardLoading() {
       <div className="dashboard-header">
         <h1 id={titleId}>대시보드</h1>
       </div>
-      <DelayedSpinner label={DASHBOARD_MESSAGES.loading} />
+      <DelayedSpinner label={DASHBOARD_MESSAGES.loading} handOff />
     </section>
   );
 }

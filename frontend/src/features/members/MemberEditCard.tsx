@@ -72,7 +72,7 @@ export function MemberEditCard({ detail, onStale }: MemberEditCardProps) {
       )}
       <FormAlert errors={errors} />
       <form ref={formRef} className="page-form" onSubmit={(event) => void handleSubmit(event)} noValidate>
-        <ProfileFormFields fieldId={fieldId} bind={bind} errors={errors.fields} />
+        <ProfileFormFields fieldId={fieldId} bind={bind} errors={errors.fields} subject="other" />
         <div className="form-actions">
           <button type="submit" className="button" disabled={saving}>
             저장

@@ -80,6 +80,14 @@ describe('정보 수정(AC-7 ①②)', () => {
     await waitFor(() => expect(infoValue('휴대전화')).toBe('—'));
   });
 
+  it('(S5 권고) 관리자 본인 값이 자동 완성되지 않도록 표시 이름·이메일·휴대전화는 autocomplete=off다', async () => {
+    await openMemberDetail(mockSuperAdmin, mockUser);
+
+    expect(editField('표시 이름 (필수)')).toHaveAttribute('autocomplete', 'off');
+    expect(editField('이메일 (필수)')).toHaveAttribute('autocomplete', 'off');
+    expect(editField('휴대전화 (선택)')).toHaveAttribute('autocomplete', 'off');
+  });
+
   it('다른 회원의 이메일은 409 입력란 오류이다', async () => {
     const { user } = await openMemberDetail(mockSuperAdmin, mockUser);
     await user.clear(editField('이메일 (필수)'));

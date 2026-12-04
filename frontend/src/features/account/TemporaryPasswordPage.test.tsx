@@ -144,6 +144,24 @@ describe('임시 비밀번호 강제 변경(R-8, A15)', () => {
     expect(screen.getByRole('navigation', { name: '주 메뉴' })).toBeInTheDocument();
   });
 
+  it("(S2 권고) '새 비밀번호로 다시 로그인' 안내는 변경 직후 첫 이동에만 보이고, 보호 경로를 다시 열어 돌아오면 보이지 않는다", async () => {
+    const { router, user } = await loginAsTempUser();
+
+    await submitNewPassword(user, NEW_PASSWORD);
+
+    await waitForPath(router, '/login');
+    expect(await screen.findByText(LOGIN_NOTICE_MESSAGES['password-reset'])).toBeInTheDocument();
+
+    for (const path of ['/me', CHANGE_REQUIRED]) {
+      await act(async () => {
+        await router.navigate(path);
+      });
+      await waitForPath(router, '/login');
+      await screen.findByRole('heading', { name: '로그인' });
+      expect(screen.queryByText(LOGIN_NOTICE_MESSAGES['password-reset'])).not.toBeInTheDocument();
+    }
+  });
+
   it('(③) 로그아웃 API가 실패해도 무시하고 상태를 비운 뒤 로그인 화면으로 간다', async () => {
     server.use(
       http.post(apiUrl(AUTH_PATHS.logout), () => {

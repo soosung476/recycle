@@ -9,6 +9,7 @@ import {
 import {
   accessExpiryUpdated,
   menusUpdated,
+  passwordChangeRequired,
   sessionCleared,
   type AuthState,
 } from '../features/auth/authSlice';
@@ -66,6 +67,9 @@ const PERMISSION_RELOAD_EXEMPT_PATHS: ReadonlySet<string> = new Set([
   AUTH_PATHS.refresh,
   AUTH_PATHS.logout,
 ]);
+
+/** 임시 비밀번호 회원이 허용 목록 밖 보호 API를 부르면 서버가 주는 403 code */
+export const PASSWORD_CHANGE_REQUIRED_CODE = 'PASSWORD_CHANGE_REQUIRED';
 
 function requestPath(args: string | FetchArgs): string {
   const url = typeof args === 'string' ? args : args.url;
@@ -126,7 +130,9 @@ function detachedApi(api: BaseQueryApi): BaseQueryApi {
  *   - refresh가 401·403이면 인증 상태와 API 캐시를 비운다(화면은 라우트 가드가 로그인 화면으로 보낸다).
  *   - refresh가 네트워크 오류·5xx이면 세션을 유지하고, 원래 요청은 NETWORK_ERROR·SERVER_ERROR로 실패한다(R-10).
  *   - refresh는 처음 401을 받은 요청의 취소 신호와 분리된 독립 요청이다(R-11).
- * - 403(G7): permissions 외 API가 403을 받으면 권한·메뉴를 한 번 다시 받아 상태를 갱신한다.
+ * - 403 PASSWORD_CHANGE_REQUIRED: 현재 사용자를 임시 비밀번호 상태로 바꾼다(라우트 가드가 강제 변경 화면으로 보낸다).
+ *   권한 부족이 아니므로 권한·메뉴는 다시 받지 않는다(G7 예외).
+ * - 403(G7): permissions 외 API가 그 밖의 403을 받으면 권한·메뉴를 한 번 다시 받아 상태를 갱신한다.
  * - `/auth/refresh` 호출(자동 갱신 예약 포함)도 같은 single-flight를 탄다.
  */
 export function withSessionHandling(baseQuery: AppBaseQuery): AppBaseQuery {
@@ -214,6 +220,11 @@ export function withSessionHandling(baseQuery: AppBaseQuery): AppBaseQuery {
         // 갱신이 일시적으로 실패했다. 세션은 유지하고 원래 요청을 그 오류로 실패시킨다.
         result = { error: refreshResult.error, meta: result.meta };
       }
+    }
+
+    if (result.error?.status === 403 && result.error.code === PASSWORD_CHANGE_REQUIRED_CODE) {
+      if (isAuthenticated(api.getState())) api.dispatch(passwordChangeRequired());
+      return result;
     }
 
     if (

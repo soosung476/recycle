@@ -194,16 +194,18 @@ export function DashboardPage({ area }: { area: Area }) {
   }
 
   // 성공한 뒤 다시 불러오기가 실패하면 마지막 성공 값을 두고 위에 오류 안내를 보인다(R-13 ⑦).
+  // 다시 시도 중(실패한 조회 중 하나라도 다시 불러오는 중)에는 버튼을 잠근다.
   const staleFailures = [
-    filters && filtersQuery.isError ? filtersQuery.refetch : null,
-    summary && summaryQuery.isError ? summaryQuery.refetch : null,
-    compareQuery.currentData && compareQuery.isError ? compareQuery.refetch : null,
-  ].filter((refetch) => refetch !== null);
+    filters && filtersQuery.isError ? filtersQuery : null,
+    summary && summaryQuery.isError ? summaryQuery : null,
+    compareQuery.currentData && compareQuery.isError ? compareQuery : null,
+  ].filter((query) => query !== null);
   const staleNotice =
     staleFailures.length > 0 ? (
       <ErrorNotice
         message={DASHBOARD_MESSAGES.staleLoadFailed}
-        onRetry={() => staleFailures.forEach((refetch) => void refetch())}
+        onRetry={() => staleFailures.forEach((query) => void query.refetch())}
+        retrying={staleFailures.some((query) => query.isFetching)}
       />
     ) : null;
 

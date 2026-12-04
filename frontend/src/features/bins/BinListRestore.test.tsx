@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockDb } from '../../mocks/db';
 import { mockAdmin, mockSuperAdmin, mockUser } from '../../mocks/fixtures';
@@ -228,6 +228,65 @@ describe('목록 위치 복원(AC-7)', () => {
       expect(router.state.location.search).toBe('');
     },
   );
+
+  it.each([
+    ['Ctrl 클릭', { ctrlKey: true }],
+    ['Meta(Cmd) 클릭', { metaKey: true }],
+    ['Shift 클릭', { shiftKey: true }],
+    ['Alt 클릭', { altKey: true }],
+    ['가운데 버튼', { button: 1 }],
+  ] as const)(
+    '(S4 권고) 수거함 링크를 %s으로 새 탭에 열면 목록 복원 정보를 남기지 않고, 이후 뒤로 가기에도 그 수거함 기준 복원이 없다',
+    async (_label, init) => {
+      const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+      // 새 탭 열기는 브라우저 기본 동작이다. jsdom이 실제로 이동하지 않도록 React 처리 뒤(버블 끝)에서만 막는다.
+      const blockDefault = (event: Event) => event.preventDefault();
+      window.addEventListener('click', blockDefault);
+      try {
+        const { router, store } = await openBinList('/bins', mockUser);
+        await waitForListLoaded();
+        const target = binTableIds()[3];
+        const link = within(listRegion()).getByRole('link', { name: new RegExp(target) });
+
+        setScrollY(480);
+        fireEvent.click(link, init);
+
+        // 이 탭은 그대로이고 복원 정보도 없다.
+        expect(router.state.location.pathname).toBe('/bins');
+        expect(store.getState().bins.user.restore).toBeNull();
+
+        // 그 수거함 상세를 이 탭에서 따로 열었다가 뒤로 가기로 목록에 돌아와도 복원(초점·스크롤)이 없다.
+        await act(async () => {
+          await router.navigate(`/bins/${target}`);
+        });
+        await screen.findByRole('link', { name: '목록으로' }, { timeout: FIRST_LOAD_TIMEOUT_MS });
+        setScrollY(0);
+        await act(async () => {
+          await router.navigate(-1);
+        });
+        await waitForPath(router, '/bins');
+        await waitFor(() => expect(binTableIds()).toContain(target));
+        await waitForListLoaded();
+        await settle();
+        expect(scrollTo).not.toHaveBeenCalled();
+        expect(within(listRegion()).getByRole('link', { name: new RegExp(target) })).not.toHaveFocus();
+      } finally {
+        window.removeEventListener('click', blockDefault);
+      }
+    },
+  );
+
+  it('(S4 권고) 일반 클릭은 목록 복원 정보를 남긴다(대조)', async () => {
+    const { user, router, store } = await openBinList('/bins', mockUser);
+    await waitForListLoaded();
+    const target = binTableIds()[3];
+
+    setScrollY(480);
+    await user.click(within(listRegion()).getByRole('link', { name: new RegExp(target) }));
+
+    await waitForPath(router, `/bins/${target}`);
+    expect(store.getState().bins.user.restore).toEqual({ binId: target, scrollY: 480 });
+  });
 
   it('(③) 로그아웃 뒤 다른 계정으로 로그인하면 목록 조건이 기본값이다', async () => {
     const { user, router, store } = await openBinList('/admin/bins', mockSuperAdmin);

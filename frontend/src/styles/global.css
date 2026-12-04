@@ -6,6 +6,8 @@
   --color-bg: #F0FDF4;
   --color-text: #14532D;
   --color-warning: #B45309;
+  /* 위험 버튼 hover: 경고색을 본문색으로 조금 어둡게(팔레트 밖 색을 쓰지 않는다) */
+  --color-warning-hover: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
 
   --color-surface: #FFFFFF;
   --color-border: #BBF7D0;
@@ -1482,7 +1484,7 @@ th[aria-sort='descending'] .sort-button__icon {
 }
 
 .button--danger:hover:not(:disabled) {
-  background: #92400E;
+  background: var(--color-warning-hover);
 }
 
 /* 화면 안 확인 단계(브라우저 대화상자를 쓰지 않는다) */

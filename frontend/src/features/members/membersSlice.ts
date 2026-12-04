@@ -51,6 +51,18 @@ export function memberNoticeOf(state: unknown): MemberNotice | null {
   return notice === 'created' || notice === 'deleted' ? notice : null;
 }
 
+/**
+ * 라우터 state에서 완료 안내만 뺀 값(목록 복원용 등 다른 값은 그대로). 남는 값이 없으면 null이다.
+ * 안내를 한 번 보인 뒤 history state를 이 값으로 바꿔 뒤로·앞으로 가기 때 안내가 다시 보이지 않게 한다.
+ */
+export function withoutMemberNotice(state: unknown): Record<string, unknown> | null {
+  if (typeof state !== 'object' || state === null) return null;
+  const rest = Object.fromEntries(
+    Object.entries(state as Record<string, unknown>).filter(([key]) => key !== 'memberNotice'),
+  );
+  return Object.keys(rest).length > 0 ? rest : null;
+}
+
 export interface MembersState {
   conditions: MemberListConditions;
   restore: MemberListRestore | null;

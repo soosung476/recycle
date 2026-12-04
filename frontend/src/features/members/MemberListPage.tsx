@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, NavigationType, useLocation, useNavigationType } from 'react-router';
 import { isTransientError, toApiError } from '../../api/errors';
 import type { AdminMemberItem, AdminMemberSearchRequest, ApiError } from '../../api/types';
@@ -8,6 +8,7 @@ import { ErrorNotice } from '../../components/ErrorNotice';
 import { ListPagination } from '../../components/ListPagination';
 import { StatusBadge } from '../../components/StatusBadge';
 import { lastPageOf } from '../../lib/pagination';
+import { isPlainClick } from '../../lib/plainClick';
 import { ADMIN_MEMBER_NEW_PATH, memberDetailPath } from '../../routes/paths';
 import {
   ACCOUNT_STATUS_LABELS,
@@ -29,11 +30,11 @@ import {
   memberListPageSizeSelected,
   memberListQueryApplied,
   memberListRestored,
-  memberNoticeOf,
   selectMemberListConditions,
   selectMemberListRestore,
   type MemberListConditions,
 } from './membersSlice';
+import { useMemberNotice } from './useMemberNotice';
 
 /** 다시 열면(마운트) 같은 조건으로 바로 다시 부른다(상세에서 돌아오거나 삭제한 뒤 목록 갱신). */
 const QUERY_OPTIONS = { refetchOnMountOrArgChange: true } as const;
@@ -58,18 +59,6 @@ function toSearchArgs(conditions: MemberListConditions): AdminMemberSearchReques
     page: conditions.page,
     size: conditions.pageSize,
   };
-}
-
-/** 새 탭·새 창으로 여는 클릭(Ctrl·Cmd·Shift·Alt·가운데 버튼)이 아닌 일반 클릭인지 */
-function isPlainClick(event: MouseEvent<HTMLAnchorElement>): boolean {
-  return (
-    !event.defaultPrevented &&
-    event.button === 0 &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.shiftKey &&
-    !event.altKey
-  );
 }
 
 interface MemberTableProps {
@@ -147,7 +136,8 @@ export function MemberListPage() {
   const actions = useMemberMenuActions();
   const navigationType = useNavigationType();
   const location = useLocation();
-  const [notice, setNotice] = useState(() => memberNoticeOf(location.state));
+  // 완료 안내는 이 화면을 열 때 한 번만 보이고, 뒤로·앞으로 가기로 돌아와도 다시 보이지 않는다.
+  const [notice, setNotice] = useMemberNotice();
 
   const listQuery = useSearchMembersQuery(toSearchArgs(conditions), QUERY_OPTIONS);
   const list = listQuery.currentData;

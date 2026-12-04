@@ -6,6 +6,7 @@
  * - 검색어: 앞뒤 공백을 뺀 값이 100자(코드 포인트) 이하. 빈 값은 조건 없음(null)이다.
  */
 import type { Role } from '../../api/types';
+import { stripLikeServer } from '../../lib/strip';
 import { characterLength } from '../account/validation';
 
 /** 역할 높이(클수록 높다) */
@@ -42,7 +43,7 @@ export type MemberKeywordCheck = { ok: true; value: string | null } | { ok: fals
 
 /** 검색어: 앞뒤 공백 제거, 100자(코드 포인트) 이하. 빈 값이면 조건 없음(null)이다. */
 export function checkMemberKeyword(raw: string): MemberKeywordCheck {
-  const value = raw.trim();
+  const value = stripLikeServer(raw);
   if (characterLength(value) > MEMBER_KEYWORD_MAX_LENGTH) {
     return { ok: false, error: MEMBER_KEYWORD_TOO_LONG_MESSAGE };
   }

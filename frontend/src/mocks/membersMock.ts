@@ -23,6 +23,7 @@ import type {
 import { validateDisplayName, validateEmail, validatePhone, validateSignup } from '../features/account/validation';
 import { canManageRole, checkMemberKeyword, isRole, ROLE_LEVELS } from '../features/members/memberRules';
 import { formatKst } from '../lib/kst';
+import { stripLikeServer } from '../lib/strip';
 import { mockBins, mockZones } from './dashboardData';
 import type { MockDashboardOutcome } from './dashboardMock';
 import { isDeletedAccount, mockDb } from './db';
@@ -554,7 +555,7 @@ export function assignMemberZones(
   if (!Array.isArray(raw) || raw.length > ZONE_IDS_MAX || raw.some((value) => typeof value !== 'string')) {
     return validationError('zone_ids', ZONE_IDS_INVALID_MESSAGE);
   }
-  const zoneIds = (raw as string[]).map((value) => value.trim());
+  const zoneIds = (raw as string[]).map((value) => stripLikeServer(value));
   if (zoneIds.some((value) => value === '' || value.length > ZONE_ID_MAX_LENGTH)) {
     return validationError('zone_ids', ZONE_IDS_INVALID_MESSAGE);
   }

@@ -1,6 +1,7 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
+import { api } from '../../api/api';
 import { ACCOUNT_PATHS } from '../../api/config';
 import { FORM_ERROR_SUMMARY, REQUEST_FAILED_MESSAGE } from '../../components/form/formErrors';
 import { mockDb } from '../../mocks/db';
@@ -146,6 +147,49 @@ describe('내 정보(R-6)', () => {
     expect(mockDb.callCount('profile:update')).toBe(1);
   });
 
+  it('(S2 권고) 입력 중에 같은 프로필로 다시 불러와도 폼을 다시 만들지 않아 입력값이 그대로이고, 저장하면 서버 응답 값을 보인다', async () => {
+    const { user, store } = await openProfile('/me');
+    await replace(user, 'display_name', '입력 중인 이름');
+    await replace(user, 'email', ' Typed@Example.com ');
+    const callsBefore = mockDb.callCount('profile');
+
+    // 백그라운드 재조회(같은 프로필). 예전에는 조회 완료 시각이 바뀌어 폼이 다시 마운트되며 입력값이 사라졌다.
+    await act(async () => {
+      await store.dispatch(
+        api.endpoints.getMyProfile.initiate(undefined, { forceRefetch: true, subscribe: false }),
+      );
+    });
+
+    expect(mockDb.callCount('profile')).toBe(callsBefore + 1);
+    expect(input('display_name')).toHaveValue('입력 중인 이름');
+    expect(input('email')).toHaveValue(' Typed@Example.com ');
+
+    await user.click(screen.getByRole('button', { name: '저장' }));
+
+    expect(await screen.findByText(PROFILE_SAVED_MESSAGE)).toBeInTheDocument();
+    // 서버 응답(정규화된 값)이 폼에 보인다.
+    expect(input('display_name')).toHaveValue('입력 중인 이름');
+    expect(input('email')).toHaveValue('typed@example.com');
+    expect(input('phone')).toHaveValue('01012345678');
+  });
+
+  it('(S2 권고) 고치지 않은 폼은 다시 불러온 새 값으로 바뀐다', async () => {
+    const { store } = await openProfile('/me');
+    mockDb.updateProfile(mockUser.user.id, {
+      display_name: '다른 기기에서 바꾼 이름',
+      email: 'user01@mock.example',
+      phone: '01012345678',
+    });
+
+    act(() => {
+      void store.dispatch(
+        api.endpoints.getMyProfile.initiate(undefined, { forceRefetch: true, subscribe: false }),
+      );
+    });
+
+    await waitFor(() => expect(input('display_name')).toHaveValue('다른 기기에서 바꾼 이름'));
+  });
+
   it('(③) 휴대전화를 비우고 저장하면 phone: null을 보내 삭제한다', async () => {
     const { user } = await openProfile('/me');
     await replace(user, 'phone', '');
@@ -268,6 +312,16 @@ describe('내 정보(R-6)', () => {
     expect(mockDb.callCount('profile')).toBe(2);
     expect(input('display_name')).toHaveValue('목업 사용자');
   });
+
+  it.each(['/me', '/admin/me'] as const)(
+    '(S5 권고 대조) %s 내 정보 폼은 본인 계정용 autocomplete를 그대로 쓴다',
+    async (path) => {
+      await openProfile(path, path === '/me' ? mockUser : mockSuperAdmin);
+      expect(input('display_name')).toHaveAttribute('autocomplete', 'nickname');
+      expect(input('email')).toHaveAttribute('autocomplete', 'email');
+      expect(input('phone')).toHaveAttribute('autocomplete', 'tel');
+    },
+  );
 
   it('같은 영역의 비밀번호 변경 화면 링크가 있다', async () => {
     await openProfile('/me');

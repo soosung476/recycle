@@ -76,7 +76,13 @@ export function MemberCreatePage() {
           onSubmit={(event) => void handleSubmit(event)}
           noValidate
         >
-          <SignupFormFields fieldId={fieldId} bind={bind} errors={errors.fields} passwordLabel="초기 비밀번호" />
+          <SignupFormFields
+            fieldId={fieldId}
+            bind={bind}
+            errors={errors.fields}
+            subject="other"
+            passwordLabel="초기 비밀번호"
+          />
           <div className="form-actions">
             <button type="submit" className="button" disabled={submitting}>
               등록

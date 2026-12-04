@@ -4,6 +4,7 @@
  */
 import type { BinPageSize } from '../../api/types';
 import { PAGE_SIZE_OPTIONS } from '../../lib/pagination';
+import { stripLikeServer } from '../../lib/strip';
 
 /** 한 페이지 행 수로 고를 수 있는 값(U7). 목록 화면 공통 값과 같다. */
 export const BIN_PAGE_SIZES: readonly BinPageSize[] = PAGE_SIZE_OPTIONS;
@@ -26,7 +27,7 @@ export function codePointLength(value: string): number {
 
 /** 검색어: 앞뒤 공백 제거, 50자 이하. 빈 값("")은 조건 없음이다. */
 export function checkKeyword(raw: string): CheckResult {
-  const value = raw.trim();
+  const value = stripLikeServer(raw);
   if (codePointLength(value) > KEYWORD_MAX_LENGTH) {
     return { ok: false, error: BIN_VALIDATION_MESSAGES.keywordTooLong };
   }
@@ -35,7 +36,7 @@ export function checkKeyword(raw: string): CheckResult {
 
 /** 점검 요청 사유: 앞뒤 공백 제거 후 필수, 500자 이하 */
 export function checkInspectionReason(raw: string): CheckResult {
-  const value = raw.trim();
+  const value = stripLikeServer(raw);
   if (value === '') return { ok: false, error: BIN_VALIDATION_MESSAGES.reasonRequired };
   if (codePointLength(value) > REASON_MAX_LENGTH) {
     return { ok: false, error: BIN_VALIDATION_MESSAGES.reasonTooLong };

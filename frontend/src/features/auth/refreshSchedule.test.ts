@@ -7,6 +7,7 @@ import { MOCK_ACCESS_TTL_MS, mockDb } from '../../mocks/db';
 import { mockSuperAdmin } from '../../mocks/fixtures';
 import { apiUrl } from '../../mocks/handlers';
 import { server } from '../../mocks/server';
+import { probeApi, protectedProbeHandler } from '../../test/probeApi';
 import { bootstrapSession, logout } from './authThunks';
 import {
   computeRefreshDelay,
@@ -32,6 +33,22 @@ describe('computeRefreshDelay', () => {
   it('이미 1분 안쪽이거나 지난 만료 시각은 최소 지연으로 바로 갱신한다', () => {
     expect(computeRefreshDelay('2026-12-03 10:00:30', now)).toBe(MIN_REFRESH_DELAY_MS);
     expect(computeRefreshDelay('2026-12-03 09:00:00', now)).toBe(MIN_REFRESH_DELAY_MS);
+  });
+
+  it('갱신 응답으로 받은 만료 시각이 로컬 기준 이미 지났거나 하한 안쪽이면 예약하지 않는다(시계 어긋남)', () => {
+    expect(computeRefreshDelay('2026-12-03 09:00:00', now, { fromRefresh: true })).toBeNull();
+    expect(computeRefreshDelay('2026-12-03 10:00:30', now, { fromRefresh: true })).toBeNull();
+    // 목표 시각(만료 1분 전)까지 하한보다 1ms 모자라면 예약하지 않고, 하한과 같으면 예약한다.
+    expect(
+      computeRefreshDelay('2026-12-03 10:01:10', now + 1, { fromRefresh: true }),
+    ).toBeNull();
+    expect(computeRefreshDelay('2026-12-03 10:01:10', now, { fromRefresh: true })).toBe(
+      MIN_REFRESH_DELAY_MS,
+    );
+    // 정상 응답은 로그인·복원 값과 같게 만료 1분 전을 목표로 한다.
+    expect(computeRefreshDelay('2026-12-03 18:00:00', now, { fromRefresh: true })).toBe(
+      8 * HOUR - MINUTE,
+    );
   });
 
   it('형식이 다른 값은 예약하지 않는다', () => {
@@ -193,6 +210,54 @@ describe('만료 직전 자동 갱신 예약(가짜 타이머)', () => {
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
 
     expect(mockDb.callCount('refresh')).toBe(1);
+  });
+
+  it('PC 시계가 서버보다 9시간 앞서 갱신 응답의 만료 시각이 늘 로컬 기준 과거여도 1시간 동안 refresh는 3회 이하이고, 401 → 갱신 → 재시도는 동작한다', async () => {
+    const SKEW_MS = 9 * HOUR;
+    // 서버 시각 = PC 시각 - 9시간. 서버는 자기 시각 + 8시간을 만료로 주므로 PC 기준으로는 늘 1시간 전이다.
+    const serverExpiry = () => formatKst(Date.now() - SKEW_MS + MOCK_ACCESS_TTL_MS);
+    server.use(
+      http.get(apiUrl(AUTH_PATHS.me), () => {
+        mockDb.recordCall('me');
+        const session = mockDb.currentSession();
+        if (!session) {
+          return HttpResponse.json({ code: 'UNAUTHORIZED', message: '로그인이 필요합니다.' }, { status: 401 });
+        }
+        return HttpResponse.json({ ...session, access_expires_at: serverExpiry() });
+      }),
+      http.post(apiUrl(AUTH_PATHS.refresh), () => {
+        mockDb.recordCall('refresh');
+        if (!mockDb.refresh()) {
+          return HttpResponse.json({ code: 'UNAUTHORIZED', message: '로그인이 필요합니다.' }, { status: 401 });
+        }
+        return HttpResponse.json({ access_expires_at: serverExpiry() });
+      }),
+      protectedProbeHandler,
+    );
+    mockDb.signIn(mockSuperAdmin);
+    const store = makeStore();
+    await store.dispatch(bootstrapSession());
+    expect(store.getState().auth.status).toBe('authenticated');
+    expect(parseKst(store.getState().auth.accessExpiresAt!)).toBeLessThan(Date.now());
+
+    await vi.advanceTimersByTimeAsync(HOUR);
+
+    // 복원 값이 이미 지나 보여 하한(10초) 뒤 한 번 갱신하고, 그 응답도 지나 있으므로 더 예약하지 않는다.
+    expect(mockDb.callCount('refresh')).toBeLessThanOrEqual(3);
+    expect(mockDb.callCount('refresh')).toBe(1);
+    expect(store.getState().auth.status).toBe('authenticated');
+
+    // 그래도 보호 API 401 → 갱신(1회) → 재시도 경로는 그대로 동작한다.
+    mockDb.expireAccessToken();
+    const result = await store.dispatch(probeApi.endpoints.probe.initiate('skew'));
+    expect(result.data).toEqual({ name: 'skew' });
+    expect(mockDb.callCount('probe:skew')).toBe(2);
+    expect(mockDb.callCount('refresh')).toBe(2);
+
+    // 그 갱신 응답도 지나 있으므로 다시 예약하지 않는다.
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(mockDb.callCount('refresh')).toBe(2);
+    expect(store.getState().auth.status).toBe('authenticated');
   });
 
   it('로그아웃하면 예약된 refresh가 호출되지 않는다', async () => {

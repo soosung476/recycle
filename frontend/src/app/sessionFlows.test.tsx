@@ -74,6 +74,32 @@ describe('갱신 실패 시 로그인 화면 이동(R-5)', () => {
     await waitForPath(router, '/admin/dashboard');
   });
 
+  it('(S2 권고) 만료 안내는 만료 직후 첫 이동에만 보이고, 다시 보호 경로를 열어 로그인 화면으로 돌아오면 보이지 않는다', async () => {
+    mockDb.signIn(mockUser);
+    const { router, store } = renderApp('/dashboard');
+    await screen.findByRole('heading', { name: '대시보드' });
+    await waitForDashboardIdle(store);
+    mockDb.expireAccessToken();
+    mockDb.expireRefreshToken();
+
+    await act(async () => {
+      await store.dispatch(api.endpoints.me.initiate(undefined, { forceRefetch: true, subscribe: false }));
+    });
+
+    await waitForPath(router, '/login');
+    expect(await screen.findByText(LOGIN_NOTICE_MESSAGES['session-expired'])).toBeInTheDocument();
+    await waitFor(() => expect(store.getState().auth.sessionEnd).toBeNull());
+
+    for (const path of ['/dashboard', '/me']) {
+      await act(async () => {
+        await router.navigate(path);
+      });
+      await waitForPath(router, '/login');
+      await screen.findByRole('heading', { name: '로그인' });
+      expect(screen.queryByText(LOGIN_NOTICE_MESSAGES['session-expired'])).not.toBeInTheDocument();
+    }
+  });
+
   it('직접 로그아웃하면 세션 만료 안내를 보이지 않는다', async () => {
     mockDb.signIn(mockUser);
     const { router, user } = renderApp('/dashboard');

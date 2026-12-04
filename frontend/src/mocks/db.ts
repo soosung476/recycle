@@ -15,6 +15,7 @@ import type {
   UpdateMyProfileRequest,
 } from '../api/types';
 import { formatKst } from '../lib/kst';
+import { stripLikeServer } from '../lib/strip';
 import {
   defaultMenusFor,
   mockAccounts,
@@ -89,7 +90,7 @@ function cloneZoneSeeds(): Map<string, string[]> {
 
 /** 아이디·이메일 중복은 대소문자를 무시하고 비교한다(A18). */
 function sameIgnoringCase(a: string, b: string): boolean {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
+  return stripLikeServer(a).toLowerCase() === stripLikeServer(b).toLowerCase();
 }
 
 export function isDeletedAccount(account: MockAccount): boolean {

@@ -80,6 +80,16 @@ describe('회원 등록(AC-6)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '회원 관리' })).toBeInTheDocument();
   });
 
+  it('(S5 권고) 관리자 본인 값이 자동 완성되지 않도록 아이디·표시 이름·이메일·휴대전화는 autocomplete=off, 비밀번호·확인은 new-password다', async () => {
+    await openCreate();
+
+    for (const field of ['login_id', 'display_name', 'email', 'phone'] as const) {
+      expect(input(field)).toHaveAttribute('autocomplete', 'off');
+    }
+    expect(input('password')).toHaveAttribute('autocomplete', 'new-password');
+    expect(input('password_confirm')).toHaveAttribute('autocomplete', 'new-password');
+  });
+
   it('(①) 빈 값·형식 오류·비밀번호 불일치는 입력란 오류이고 등록 API를 부르지 않는다', async () => {
     const { user } = await openCreate();
     await submit(user);

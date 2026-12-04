@@ -1,3 +1,4 @@
+import { stripLikeServer } from '../../lib/strip';
 import { DASHBOARD_MESSAGES } from './dashboardMessages';
 import { toPeriodStart } from './format';
 
@@ -14,7 +15,7 @@ export function checkPeriodDraft(
   draft: PeriodDraft,
   requiredMessage: string,
 ): { ok: true; periodStart: string } | { ok: false; error: string } {
-  if (draft.date.trim() === '') return { ok: false, error: requiredMessage };
+  if (stripLikeServer(draft.date) === '') return { ok: false, error: requiredMessage };
   const periodStart = toPeriodStart(draft.date, draft.hour);
   if (!periodStart) return { ok: false, error: DASHBOARD_MESSAGES.dateInvalid };
   return { ok: true, periodStart };

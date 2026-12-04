@@ -39,7 +39,10 @@ export interface AuthState {
   accessExpiresAt: string | null;
   loggingOut: boolean;
   bootError: ApiError | null;
-  /** 로그인 상태에서 세션이 끝났을 때만 채운다. 새 세션이 시작되면 비운다. */
+  /**
+   * 로그인 상태에서 세션이 끝났을 때만 채운다. 새 세션이 시작되거나, 로그인 화면이 그 안내를 한 번 보이면 비운다
+   * (만료·'새 비밀번호로 다시 로그인' 안내가 다음 이동마다 반복되지 않게 한다).
+   */
   sessionEnd: SessionEnd | null;
 }
 
@@ -88,6 +91,19 @@ const authSlice = createSlice({
       if (state.status !== 'authenticated' || !state.user) return;
       state.user.display_name = action.payload.display_name;
     },
+    /**
+     * 보호 API가 403 PASSWORD_CHANGE_REQUIRED를 줬다(관리자가 임시 비밀번호를 발급하는 등).
+     * 현재 사용자를 임시 비밀번호 상태로 바꿔 라우트 가드가 강제 변경 화면으로 보내게 하고, 서버처럼 메뉴를 비운다.
+     */
+    passwordChangeRequired(state) {
+      if (state.status !== 'authenticated' || !state.user) return;
+      state.user.must_change_password = true;
+      state.menus = [];
+    },
+    /** 로그인 화면이 세션 종료 안내를 넘겨받았다. 다음 이동부터는 안내를 붙이지 않는다. */
+    sessionEndAcknowledged(state) {
+      state.sessionEnd = null;
+    },
     logoutStarted(state) {
       state.loggingOut = true;
       // 만료 시각을 비워 예약된 자동 갱신을 취소한다.
@@ -128,6 +144,8 @@ export const {
   accessExpiryUpdated,
   menusUpdated,
   currentUserUpdated,
+  passwordChangeRequired,
+  sessionEndAcknowledged,
   logoutStarted,
   sessionCleared,
 } = authSlice.actions;

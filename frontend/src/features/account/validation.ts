@@ -14,6 +14,7 @@ import type {
   UpdateMyProfileRequest,
 } from '../../api/types';
 import type { FieldErrors } from '../../components/form/formErrors';
+import { stripLikeServer } from '../../lib/strip';
 
 export const LOGIN_ID_PATTERN = /^[a-z0-9_-]{4,20}$/;
 export const PASSWORD_MIN_LENGTH = 12;
@@ -58,7 +59,7 @@ const fail = <T>(error: string): FieldResult<T> => ({ ok: false, error });
 
 /** 앞뒤 공백을 지우고 소문자로 바꾼다(A18). */
 export function normalizeLoginId(raw: string): string {
-  return raw.trim().toLowerCase();
+  return stripLikeServer(raw).toLowerCase();
 }
 
 /** 공백과 하이픈을 모두 지운다. */
@@ -80,7 +81,7 @@ export function validateLoginId(raw: string): FieldResult<string> {
 
 /** 앞뒤 공백을 지우고 소문자로 바꾼다(백엔드와 같은 정규화). */
 export function normalizeEmail(raw: string): string {
-  return raw.trim().toLowerCase();
+  return stripLikeServer(raw).toLowerCase();
 }
 
 /** 모든 문자가 ASCII(U+0000~U+007F)이면 true */
@@ -98,7 +99,7 @@ export function isVisuallyEmpty(value: string): boolean {
 
 /** 앞뒤 공백을 지운 값. 보이는 글자가 없으면 필수 오류, 50자(코드 포인트)를 넘으면 길이 오류다. */
 export function validateDisplayName(raw: string): FieldResult<string> {
-  const value = raw.trim();
+  const value = stripLikeServer(raw);
   if (isVisuallyEmpty(value)) return fail(VALIDATION_MESSAGES.displayNameRequired);
   if (characterLength(value) > DISPLAY_NAME_MAX_LENGTH) {
     return fail(VALIDATION_MESSAGES.displayNameLength);
@@ -111,7 +112,7 @@ export function validateDisplayName(raw: string): FieldResult<string> {
  * 검사 순서도 백엔드(normalize_email)와 같다: 필수 → 길이(소문자 값, 코드 포인트) → ASCII·형식.
  */
 export function validateEmail(raw: string): FieldResult<string> {
-  const trimmed = raw.trim();
+  const trimmed = stripLikeServer(raw);
   const value = normalizeEmail(trimmed);
   if (value === '') return fail(VALIDATION_MESSAGES.emailRequired);
   if (characterLength(value) > EMAIL_MAX_LENGTH) return fail(VALIDATION_MESSAGES.emailLength);

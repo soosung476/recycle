@@ -12,7 +12,7 @@ export function ScreenLoading({ title, label }: { title: string; label: string }
       <div className="dashboard-header">
         <h1 id={titleId}>{title}</h1>
       </div>
-      <DelayedSpinner label={label} />
+      <DelayedSpinner label={label} handOff />
     </section>
   );
 }

@@ -6,6 +6,7 @@
 import { configure, screen, waitFor, within } from '@testing-library/react';
 import { expect } from 'vitest';
 import type { AccountStatus, MenuNode, Role } from '../api/types';
+import { stripLikeServer } from '../lib/strip';
 import { mockZones } from '../mocks/dashboardData';
 import { mockDb } from '../mocks/db';
 import { mockAccounts, type MockAccount } from '../mocks/fixtures';
@@ -65,7 +66,7 @@ export interface ExpectedMemberQuery {
 
 /** 조건(AND)에 맞는 시드 계정: 가입일 최신순, 같으면 아이디 오름차순 */
 export function expectedMembers(query: ExpectedMemberQuery = {}): MockAccount[] {
-  const needle = query.keyword?.trim().toLowerCase() ?? '';
+  const needle = stripLikeServer(query.keyword ?? '').toLowerCase();
   return mockAccounts
     .filter((account) => !(query.deletedIds ?? []).includes(account.user.id))
     .filter(

@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import type { BinListTab, BinRow, BinSort, BinSortKey } from '../../api/types';
 import { StatusBadge } from '../../components/StatusBadge';
+import { isPlainClick } from '../../lib/plainClick';
 import { binDetailPathFor, type Area } from '../../routes/paths';
 import { formatExcessPct, formatPercent, NO_VALUE, zoneLabel } from '../dashboard/format';
 import { BIN_STATUS_LABELS, BIN_STATUS_TONES, binStatusOf } from './binLabels';
@@ -56,7 +57,7 @@ interface BinTableProps {
   sort: BinSort | null;
   zoneNames: ReadonlyMap<string, string>;
   onSort: (sort: BinSort) => void;
-  /** 행의 상세 링크를 누를 때(이동 전). 목록 위치를 기억한다. */
+  /** 행의 상세 링크를 일반 클릭할 때(이동 전). 목록 위치를 기억한다. 새 탭·새 창으로 열면 부르지 않는다. */
   onOpenBin: (binId: string) => void;
 }
 
@@ -105,7 +106,9 @@ export function BinTable({ area, tab, rows, sort, zoneNames, onSort, onOpenBin }
                     className="bin-link"
                     to={binDetailPathFor(area, row.bin_id)}
                     data-bin-id={row.bin_id}
-                    onClick={() => onOpenBin(row.bin_id)}
+                    onClick={(event) => {
+                      if (isPlainClick(event)) onOpenBin(row.bin_id);
+                    }}
                   >
                     <span className="bin-link__name">{row.bin_name}</span>{' '}
                     <span className="bin-link__id">{row.bin_id}</span>

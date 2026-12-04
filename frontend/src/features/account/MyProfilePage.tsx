@@ -63,9 +63,15 @@ function ProfileSummary({ profile }: { profile: MyProfile }) {
   );
 }
 
+function sameFormValues(a: ProfileInput, b: ProfileInput): boolean {
+  return a.display_name === b.display_name && a.email === b.email && a.phone === b.phone;
+}
+
 /**
  * 정보 수정: 표시 이름·이메일·휴대전화. 저장하면 서버 응답(최신 정보)으로 입력값·조회 캐시·헤더 이름을 바꾸고,
  * 취소하면 API를 부르지 않고 마지막으로 불러온 값(profile)으로 되돌린다.
+ * 백그라운드 재조회로 폼을 다시 만들지 않는다. 재조회 값이 달라졌을 때는 아직 고치지 않은 폼만 새 값으로 바꾸고,
+ * 입력 중인 값은 덮어쓰지 않는다.
  */
 function ProfileEditForm({ profile, area }: { profile: MyProfile; area: Area }) {
   const dispatch = useAppDispatch();
@@ -80,6 +86,13 @@ function ProfileEditForm({ profile, area }: { profile: MyProfile; area: Area }) 
     values,
   } = useFormValues<ProfileField>(toFormValues(profile));
   const [saved, setSaved] = useState(false);
+  // 폼이 마지막으로 따라간 조회 값. 조회 값이 바뀌면(렌더 중 조정) 고치지 않은 폼만 새 값으로 맞춘다.
+  const serverValues = toFormValues(profile);
+  const [syncedValues, setSyncedValues] = useState(serverValues);
+  if (!sameFormValues(syncedValues, serverValues)) {
+    setSyncedValues(serverValues);
+    if (sameFormValues(values, syncedValues)) setValues(serverValues);
+  }
   const idPrefix = useId();
   const titleId = `${idPrefix}-title`;
   const fieldId = (field: ProfileField) => `${idPrefix}-${field}`;
@@ -162,7 +175,7 @@ function ProfileEditForm({ profile, area }: { profile: MyProfile; area: Area }) 
  */
 export function MyProfilePage({ area }: { area: Area }) {
   const titleId = useId();
-  const { data, isError, isFetching, refetch, fulfilledTimeStamp } = useGetMyProfileQuery(
+  const { data, isError, isFetching, refetch } = useGetMyProfileQuery(
     undefined,
     { refetchOnMountOrArgChange: true },
   );
@@ -176,8 +189,7 @@ export function MyProfilePage({ area }: { area: Area }) {
     content = (
       <>
         <ProfileSummary profile={data} />
-        {/* 다시 불러올 때마다(조회 완료 시각이 바뀌면) 입력값을 새 값으로 시작한다. */}
-        <ProfileEditForm key={fulfilledTimeStamp} profile={data} area={area} />
+        <ProfileEditForm profile={data} area={area} />
       </>
     );
   }

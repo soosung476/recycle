@@ -1,7 +1,7 @@
 import { api } from '../../api/api';
 import { isTransientError, toApiError } from '../../api/errors';
 import type { AppStartListening } from '../../app/store';
-import { sessionCleared } from './authSlice';
+import { accessExpiryUpdated, sessionCleared } from './authSlice';
 import {
   computeRefreshDelay,
   REFRESH_RETRY_DELAY_MS,
@@ -22,14 +22,17 @@ export function registerAuthListeners(startListening: AppStartListening): void {
   // 로그아웃·세션 종료로 값이 비면 예약만 취소한다.
   // 갱신이 네트워크 오류·5xx로 실패하면 로그아웃하지 않고 30초 뒤 다시 시도한다(R-10).
   // 401·403이면 baseQuery가 세션을 비우므로 여기서는 더 하지 않는다.
+  // 갱신 응답(accessExpiryUpdated)의 만료 시각이 로컬 시계로 이미 지났으면(서버·PC 시계 어긋남) 다시 예약하지 않는다.
   startListening({
     predicate: (_action, currentState, previousState) =>
       currentState.auth.accessExpiresAt !== previousState.auth.accessExpiresAt,
-    effect: async (_action, listenerApi) => {
+    effect: async (action, listenerApi) => {
       listenerApi.cancelActiveListeners();
       const { status, accessExpiresAt } = listenerApi.getState().auth;
       if (status !== 'authenticated' || !accessExpiresAt) return;
-      const delayMs = computeRefreshDelay(accessExpiresAt, Date.now());
+      const delayMs = computeRefreshDelay(accessExpiresAt, Date.now(), {
+        fromRefresh: accessExpiryUpdated.match(action),
+      });
       if (delayMs === null) return;
       await listenerApi.delay(delayMs);
 

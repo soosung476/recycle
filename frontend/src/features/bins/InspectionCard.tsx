@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { isTransientError, toApiError } from '../../api/errors';
 import type { BinDetailInspection, InspectionRequest, MenuNode } from '../../api/types';
+import { stripLikeServer } from '../../lib/strip';
 import { FormTextareaField } from '../../components/form/FormTextareaField';
 import { ADMIN_REQUESTS_PATH, findMenuByPath, USER_BINS_PATH, type Area } from '../../routes/paths';
 import { INSPECTION_RESULT_LABELS, INSPECTION_STATUS_LABELS } from './binLabels';
@@ -115,7 +116,7 @@ function UserInspection({ binId, inspection, canCreate, onConflict }: UserInspec
     }
   }
 
-  const unsavedReason = submitError && reason.trim() !== '' ? reason : null;
+  const unsavedReason = submitError && stripLikeServer(reason) !== '' ? reason : null;
 
   return (
     <>
@@ -149,7 +150,7 @@ function UserInspection({ binId, inspection, canCreate, onConflict }: UserInspec
               requirement="required"
               rows={4}
               value={reason}
-              hint={`${codePointLength(reason.trim())}/${REASON_MAX_LENGTH}`}
+              hint={`${codePointLength(stripLikeServer(reason))}/${REASON_MAX_LENGTH}`}
               error={fieldError ?? undefined}
               onChange={(event) => setReason(event.target.value)}
             />

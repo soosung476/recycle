@@ -20,7 +20,7 @@ import {
   waitForMemberListLoaded,
   waitForMemberListShown,
 } from '../../test/members';
-import { submitLogin, waitForPath, type RenderedApp } from '../../test/renderApp';
+import { renderApp, submitLogin, waitForPath, type RenderedApp } from '../../test/renderApp';
 
 relaxMembersAsyncTimeout();
 
@@ -137,6 +137,72 @@ describe('회원 목록 위치 복원(AC-4 ⑥⑦⑧⑨)', () => {
     expect(memberLink(target.user.login_id)).not.toHaveFocus();
     expect(scrollTo).not.toHaveBeenCalled();
     expect(router.state.location.search).toBe('');
+  });
+
+  it('(S5 권고) 완료 안내가 보인 뒤 회원 상세로 갔다가 뒤로 가기로 목록에 돌아오면 안내가 없고 목록 위치는 되돌린다', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    mockDb.signIn(mockSuperAdmin);
+    // 회원을 삭제한 뒤 목록으로 온 것과 같은 진입(라우터 state의 완료 안내)
+    const { user, router, store } = renderApp({ pathname: '/admin/members', state: { memberNotice: 'deleted' } });
+    expect(await screen.findByText('회원을 삭제했습니다.', {}, { timeout: FIRST_LOAD_TIMEOUT_MS })).toHaveAttribute(
+      'role',
+      'status',
+    );
+    await waitForMemberListShown(FIRST_LOAD_TIMEOUT_MS);
+    // 안내를 꺼낸 뒤 history state에서 지웠다.
+    await waitFor(() => expect(router.state.location.state).toBeNull());
+    expect(screen.getByText('회원을 삭제했습니다.')).toBeInTheDocument();
+    const target = expectedMembers()[2];
+
+    setScrollY(LEFT_SCROLL_Y);
+    await user.click(memberLink(target.user.login_id));
+    await waitForPath(router, `/admin/members/${target.user.id}`);
+    await screen.findByRole('heading', { level: 1, name: memberTitle(target) }, { timeout: FIRST_LOAD_TIMEOUT_MS });
+    expect(store.getState().members.restore).toEqual({ memberId: target.user.id, scrollY: LEFT_SCROLL_Y });
+    setScrollY(0);
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitForPath(router, '/admin/members');
+    await waitForMemberListShown();
+
+    expect(screen.queryByText('회원을 삭제했습니다.')).not.toBeInTheDocument();
+    await waitFor(() => expect(memberLink(target.user.login_id)).toHaveFocus());
+    expect(scrollTo).toHaveBeenCalledWith(0, LEFT_SCROLL_Y);
+
+    // 앞으로 갔다가 다시 뒤로 와도 안내는 없다.
+    await act(async () => {
+      await router.navigate(1);
+    });
+    await waitForPath(router, `/admin/members/${target.user.id}`);
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitForPath(router, '/admin/members');
+    await waitForMemberListShown();
+    expect(screen.queryByText('회원을 삭제했습니다.')).not.toBeInTheDocument();
+  });
+
+  it('(S5 권고) 등록 완료 안내도 상세에서 한 번만 보이고, 다른 화면에 갔다가 뒤로 가기로 돌아오면 없다', async () => {
+    const target = expectedMembers()[0];
+    mockDb.signIn(mockSuperAdmin);
+    const { user, router } = renderApp({
+      pathname: `/admin/members/${target.user.id}`,
+      state: { memberNotice: 'created' },
+    });
+    await screen.findByRole('heading', { level: 1, name: memberTitle(target) }, { timeout: FIRST_LOAD_TIMEOUT_MS });
+    expect(screen.getByText('회원을 등록했습니다.')).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.state).toBeNull());
+
+    await user.click(within(mainMenu()).getByRole('link', { name: '대시보드' }));
+    await waitForPath(router, '/admin/dashboard');
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitForPath(router, `/admin/members/${target.user.id}`);
+    await screen.findByRole('heading', { level: 1, name: memberTitle(target) }, { timeout: FIRST_LOAD_TIMEOUT_MS });
+    expect(screen.queryByText('회원을 등록했습니다.')).not.toBeInTheDocument();
   });
 
   it('(R-4) 일반 클릭으로 상세에 갔다가 메뉴로 목록을 열면 위치를 되돌리지 않고 복원 정보를 버린다', async () => {

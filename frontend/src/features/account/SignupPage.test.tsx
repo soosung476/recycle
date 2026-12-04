@@ -72,6 +72,18 @@ describe('회원 가입 화면(R-5)', () => {
     expect(screen.getByRole('link', { name: '로그인' })).toHaveAttribute('href', '/login');
   });
 
+  it('(S5 권고 대조) 회원 가입은 본인 계정용 autocomplete를 그대로 쓴다', async () => {
+    renderApp('/signup');
+    await screen.findByLabelText(LABELS.login_id);
+
+    expect(input('login_id')).toHaveAttribute('autocomplete', 'username');
+    expect(input('display_name')).toHaveAttribute('autocomplete', 'nickname');
+    expect(input('email')).toHaveAttribute('autocomplete', 'email');
+    expect(input('phone')).toHaveAttribute('autocomplete', 'tel');
+    expect(input('password')).toHaveAttribute('autocomplete', 'new-password');
+    expect(input('password_confirm')).toHaveAttribute('autocomplete', 'new-password');
+  });
+
   it('(①) 클라이언트 오류는 각 입력란 아래에 보이고 aria-invalid·aria-describedby로 연결되며 API를 부르지 않는다', async () => {
     const { user } = renderApp('/signup');
     await fill(user, {
