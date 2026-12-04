@@ -135,7 +135,12 @@ export function RequestStatusCard({ detail, canChange, onStale, onNotFound }: Re
     document.getElementById(`${idPrefix}-submit`)?.focus();
   }
 
-  function fail(raw: unknown) {
+  /** 보낸 상태의 폼에 그 입력란이 있는지(검토 중은 처리 결과·사유 입력란이 없다) */
+  function hasInput(field: FormFieldName, status: InspectionTargetStatus): boolean {
+    return field === 'status' || needsResult(status);
+  }
+
+  function fail(raw: unknown, sentStatus: InspectionTargetStatus) {
     const error = toApiError(raw);
     if (isTransientError(error)) {
       setAlert(REQUEST_FAILED_MESSAGE);
@@ -146,7 +151,8 @@ export function RequestStatusCard({ detail, canChange, onStale, onNotFound }: Re
       return;
     }
     if (error.status === 400) {
-      const field = FORM_FIELDS.find((name) => name === error.field);
+      // 지금 폼에 없는 입력란의 오류(예: 검토 중인데 result_reason)는 폼 위 안내로 보인다.
+      const field = FORM_FIELDS.find((name) => name === error.field && hasInput(name, sentStatus));
       if (field) showFieldErrors({ [field]: error.message });
       else setAlert(error.message);
       return;
@@ -195,7 +201,7 @@ export function RequestStatusCard({ detail, canChange, onStale, onNotFound }: Re
     setBusy(false);
     setConfirming(false);
     if (response.error) {
-      fail(response.error);
+      fail(response.error, body.status);
       return;
     }
     setChosen(null);

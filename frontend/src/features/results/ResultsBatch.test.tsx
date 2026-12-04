@@ -286,6 +286,94 @@ describe('묶음 취소·반영 오류(AC-6)', () => {
   }, LONG_TEST_TIMEOUT_MS);
 });
 
+/** 목 저장소에 바로 올린다(화면을 열기 전 시드). 실패하면 테스트를 멈춘다. */
+function seedUpload(file: { name: string; text: string }, resultType: 'bin_latest' | 'bin_hourly', batchId: string | null): string {
+  // 새 묶음 연속 생성 제한(429)은 시드에서 끈다(openResults도 끈다).
+  mockResults.setRateLimitEnabled(false);
+  const outcome = mockResults.upload({
+    ownerId: mockSuperAdmin.user.id,
+    file,
+    result_type: resultType,
+    pin_name: 'pin-seed',
+    batch_id: batchId,
+  });
+  if (!outcome.ok) throw new Error(`시드 업로드 실패: ${file.name}`);
+  return outcome.data.batch_id;
+}
+
+function batchList(): HTMLElement {
+  return within(uploadArea()).getByRole('region', { name: '내 대기 묶음' });
+}
+
+/** 대기 목록 항목(생성 최신순)의 준비 표시 글자와 색 */
+function readinessBadges(): { label: string; tone: string | null }[] {
+  return within(batchList())
+    .getAllByRole('button')
+    .map((item) => {
+      const badge = item.querySelector('[data-tone]');
+      const symbol = badge?.querySelector('[aria-hidden="true"]')?.textContent ?? '';
+      return { label: (badge?.textContent ?? '').slice(symbol.length), tone: badge?.getAttribute('data-tone') ?? null };
+    });
+}
+
+describe('선택한 대기 묶음의 404(C2 R-1)', () => {
+  it('고른 묶음 상세가 404면 대기 목록을 다시 받고 선택을 풀며 안내하고, 목록에서 그 묶음이 사라진다', async () => {
+    const other = seedUpload({ name: 'bin_latest.xlsx', text: '' }, 'bin_latest', null);
+    const gone = seedUpload({ name: 'bin_latest.csv', text: latestCsv() }, 'bin_latest', null);
+    const { user } = await openResults(mockSuperAdmin);
+    const list = batchList();
+    await waitFor(() => expect(within(list).getAllByRole('button')).toHaveLength(2));
+    const target = within(list).getByRole('button', { name: /2026-11-30 00:00:00/ });
+
+    // 그 묶음이 화면 밖에서 만료되었다: 목 목록에서 빠지고(대기 아님) 상세는 404다. 화면의 목록 캐시에는 아직 남아 있다.
+    expect(mockResults.cancel(mockSuperAdmin.user.id, gone).ok).toBe(true);
+    const detailRequests: string[] = [];
+    server.use(
+      http.get(apiUrl('/api/v1/admin/results/batches/:batchId'), ({ params }) => {
+        if (params.batchId !== gone) return undefined;
+        detailRequests.push(gone);
+        return HttpResponse.json({ code: 'BATCH_NOT_FOUND', message: '업로드 묶음을 찾을 수 없습니다.' }, { status: 404 });
+      }),
+    );
+    const batchesBefore = resultCalls('batches');
+    await user.click(target);
+
+    expect(await within(uploadArea()).findByText('묶음이 만료되었거나 없습니다. 대기 묶음 목록을 다시 불러왔습니다.')).toHaveAttribute(
+      'role',
+      'status',
+    );
+    expect(detailRequests).toEqual([gone]);
+    await waitFor(() => expect(resultCalls('batches')).toBe(batchesBefore + 1));
+    await waitFor(() => expect(within(list).getAllByRole('button')).toHaveLength(1));
+    expect(within(list).queryByRole('button', { name: /2026-11-30 00:00:00/ })).not.toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: /2026-11-28 00:00:00/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(uploadArea()).queryByRole('region', { name: '선택한 묶음' })).not.toBeInTheDocument();
+    // 남은 묶음은 그대로 고를 수 있다.
+    expect(mockResults.getBatch(mockSuperAdmin.user.id, other).ok).toBe(true);
+  }, LONG_TEST_TIMEOUT_MS);
+});
+
+describe('대기 목록 준비 표시(C2 R-2)', () => {
+  it('오류 칸과 빈 칸이 함께 있으면 둘 다 보이고, 오류만·빈 칸만·준비됨은 기존 표시 그대로다', async () => {
+    // 생성 순서: 오류+빈 칸 → 오류만 → 빈 칸만 → 준비됨(목록은 최신순)
+    seedUpload({ name: 'bin_latest_error.xlsx', text: '' }, 'bin_latest', null);
+    const errorOnly = seedUpload({ name: 'bin_latest_error_2026-11-29.xlsx', text: '' }, 'bin_latest', null);
+    seedUpload({ name: 'bin_hourly_2026-11-29.xlsx', text: '' }, 'bin_hourly', errorOnly);
+    seedUpload({ name: 'missing.csv', text: latestCsv() }, 'bin_latest', null);
+    const ready = seedUpload({ name: 'ready.csv', text: latestCsv() }, 'bin_latest', null);
+    seedUpload({ name: 'ready_hourly.csv', text: hourlyCsv() }, 'bin_hourly', ready);
+
+    await openResults(mockSuperAdmin);
+    await waitFor(() => expect(within(batchList()).getAllByRole('button')).toHaveLength(4));
+    expect(readinessBadges()).toEqual([
+      { label: '반영 준비됨', tone: 'normal' },
+      { label: '없음: 시간대 집계', tone: 'unknown' },
+      { label: '오류 있음: 최신 상태', tone: 'warning' },
+      { label: '오류 있음: 최신 상태 · 없음: 시간대 집계', tone: 'warning' },
+    ]);
+  }, LONG_TEST_TIMEOUT_MS);
+});
+
 describe('반영 뒤 캐시 무효화(AC-7)', () => {
   it('반영에 성공하면 구독 중인 대시보드 요약·수거함 목록을 다시 요청한다', async () => {
     const { user, store } = await openResults(mockSuperAdmin);

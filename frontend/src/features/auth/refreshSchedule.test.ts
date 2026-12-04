@@ -312,7 +312,6 @@ describe('만료 직전 자동 갱신 예약(가짜 타이머)', () => {
     await vi.advanceTimersByTimeAsync(HOUR);
 
     // 로그인 값은 만료 1분 전(10:04:00)에 한 번 갱신하고, 그 응답(약 4분 뒤)은 10분 미만이라 다시 예약하지 않는다.
-    expect(mockDb.callCount('refresh')).toBeLessThanOrEqual(1);
     expect(mockDb.callCount('refresh')).toBe(1);
     expect(store.getState().auth.status).toBe('authenticated');
   });

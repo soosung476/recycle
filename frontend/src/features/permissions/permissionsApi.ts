@@ -171,13 +171,47 @@ function applyMenuUpdate(menus: AdminMenuNode[], menuKey: string, saved: AdminMe
 }
 
 /**
- * 형제 메뉴를 백엔드 메뉴 트리와 같은 기준으로 다시 놓는다: sort_order 오름차순, 같으면 지금 순서를 유지한다
- * (백엔드의 2차 기준은 만든 순서(id)이고 응답에 id가 없으므로, 그 기준으로 받은 지금 순서를 안정 정렬로 지킨다).
+ * 메뉴를 만든 순서(백엔드 `app/permissions/catalog.py`의 MENU_SPECS 순서). 백엔드는 같은 sort_order를 메뉴 id
+ * (만들 때 발급하는 시간순 UUIDv7)로 정렬하는데(`repository.list_menus`), 메뉴 트리 응답(AdminMenuNode)에는 id가 없다.
+ * 메뉴는 시드(seed_menus)가 이 순서로만 만들고 화면에서 새 메뉴를 추가하지 않으므로(K9) id 순서 = 이 순서다.
+ */
+export const MENU_CREATION_ORDER: readonly string[] = [
+  'user_analysis',
+  'dashboard',
+  'bins',
+  'user_account',
+  'my_profile',
+  'my_password',
+  'admin_analysis',
+  'admin_dashboard',
+  'admin_bins',
+  'admin_operations',
+  'admin_requests',
+  'admin_results',
+  'admin_raw_data',
+  'admin_system',
+  'admin_members',
+  'admin_permissions',
+  'admin_account',
+  'admin_my_profile',
+  'admin_my_password',
+];
+
+/** 만든 순서의 자리. 목록에 없는 메뉴(카탈로그에 새로 생긴 메뉴)는 뒤로 보내고, 그끼리는 안정 정렬로 지금 순서를 지킨다. */
+function creationRank(key: string): number {
+  const index = MENU_CREATION_ORDER.indexOf(key);
+  return index === -1 ? MENU_CREATION_ORDER.length : index;
+}
+
+/**
+ * 형제 메뉴를 백엔드 메뉴 트리와 같은 기준으로 다시 놓는다: sort_order 오름차순, 같으면 메뉴 id(만든 순서) 오름차순.
  * 최상위 목록은 사용자 영역 다음 관리자 영역이므로 같은 영역의 자리 안에서만 바꾼다(하위 목록은 모두 같은 영역).
  */
 function sortSiblings(siblings: AdminMenuNode[], area: AdminMenuNode['area']): void {
   const slots = siblings.flatMap((item, index) => (item.area === area ? [index] : []));
-  const sorted = slots.map((slot) => siblings[slot]).sort((a, b) => a.sort_order - b.sort_order);
+  const sorted = slots
+    .map((slot) => siblings[slot])
+    .sort((a, b) => a.sort_order - b.sort_order || creationRank(a.key) - creationRank(b.key));
   slots.forEach((slot, index) => {
     siblings[slot] = sorted[index];
   });

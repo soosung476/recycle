@@ -58,7 +58,11 @@ function useRawSearch(args: RawSearchArgs): SearchQuery {
   const measurements = useSearchRawMeasurementsQuery(args.kind === 'measurements' ? args.body : skipToken, QUERY_OPTIONS);
   const collections = useSearchRawCollectionsQuery(args.kind === 'collections' ? args.body : skipToken, QUERY_OPTIONS);
   const query = args.kind === 'master' ? bins : args.kind === 'measurements' ? measurements : collections;
-  const list: PageResponse<RawRow> | undefined = query.currentData ?? (query.isFetching ? query.data : undefined);
+  // 가장 최근 조회가 실패했으면(같은 조건 재조회·탭 복귀 재조회 포함) 캐시에 남은 이전 성공 행 대신 오류 안내를 보인다.
+  // 다시 시도하는 동안에도 error가 남아 있어 안내를 두고 버튼만 잠근다.
+  const list: PageResponse<RawRow> | undefined = query.error
+    ? undefined
+    : (query.currentData ?? (query.isFetching ? query.data : undefined));
   return {
     list,
     isFetching: query.isFetching,

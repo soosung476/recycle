@@ -322,6 +322,48 @@ describe('상태 변경 실패(AC-6)', () => {
     await waitFor(() => expect(fieldErrorOf(reasonInput())).toHaveTextContent('처리 사유를 서버가 거부했습니다.'));
     await waitFor(() => expect(reasonInput()).toHaveFocus());
     expect(reasonInput()).toHaveValue('사유');
+    expect(within(statusCard()).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('보류 폼의 400 field result는 처리 결과 입력란에 서버 문구를 붙인다', async () => {
+    server.use(
+      http.put(apiUrl(STATUS_PATH), () =>
+        HttpResponse.json(
+          { code: 'VALIDATION_ERROR', message: '처리 결과를 서버가 거부했습니다.', field: 'result' },
+          { status: 400 },
+        ),
+      ),
+    );
+    const { user } = await openRequestDetail(mockSuperAdmin, SEED_REVIEWING);
+    await user.selectOptions(statusSelect(), 'on_hold');
+    await user.selectOptions(resultSelect(), 'site_check_needed');
+    fireEvent.change(reasonInput(), { target: { value: '사유' } });
+    await user.click(submitButton());
+    await user.click(within(statusCard()).getByRole('button', { name: '보류로 변경' }));
+    await waitFor(() => expect(fieldErrorOf(resultSelect())).toHaveTextContent('처리 결과를 서버가 거부했습니다.'));
+    expect(within(statusCard()).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['result_reason', '처리 사유는 검토 중에 보낼 수 없습니다.'],
+    ['result', '처리 결과는 검토 중에 보낼 수 없습니다.'],
+  ])('검토 중으로 바꾸는 요청의 400 field %s는 입력란이 없으므로 폼 위 안내에 서버 문구를 보인다', async (field, message) => {
+    const sent: unknown[] = [];
+    server.use(
+      http.put(apiUrl(STATUS_PATH), async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ code: 'VALIDATION_ERROR', message, field }, { status: 400 });
+      }),
+    );
+    const { user } = await openRequestDetail(mockSuperAdmin, SEED_RECEIVED);
+    expect(within(statusCard()).queryByLabelText('처리 결과')).not.toBeInTheDocument();
+    await user.click(submitButton());
+    expect(await within(statusCard()).findByRole('alert')).toHaveTextContent(message);
+    expect(sent).toEqual([{ status: 'reviewing', result: null, result_reason: null, version: 1 }]);
+    // 폼은 그대로(검토 중 선택, 결과·사유 입력란 없음)이고 다시 보낼 수 있다.
+    expect(statusSelect()).toHaveValue('reviewing');
+    expect(within(statusCard()).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(submitButton()).toBeEnabled();
   });
 
   it('404는 "요청을 찾을 수 없습니다" 안내로 바뀐다', async () => {

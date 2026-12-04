@@ -69,7 +69,7 @@ describe('checkInputs(api:check 입력 확인)', () => {
     const result = checkInputs({ openapi: null, schema: 'export type A = 1;\n' }, paths);
     expect(result).toEqual({
       proceed: false,
-      message: 'openapi.json가 없거나 읽을 수 없습니다. frontend/에서 먼저 npm run api:export를 실행하세요.',
+      message: 'openapi.json이 없거나 읽을 수 없습니다. frontend/에서 먼저 npm run api:export를 실행하세요.',
     });
   });
 

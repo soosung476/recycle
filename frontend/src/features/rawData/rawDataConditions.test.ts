@@ -1,6 +1,6 @@
 /** 조회 조건 변환·검사(S8 R-4). 기대값은 테스트가 따로 적는다. */
 import { describe, expect, it } from 'vitest';
-import { buildRawConditions, rawFieldOf, rawSearchArgs, sameConditions } from './rawDataConditions';
+import { buildRawConditions, RAW_CONDITIONS, rawFieldOf, rawSearchArgs, sameConditions } from './rawDataConditions';
 
 describe('buildRawConditions', () => {
   it('날짜는 시작일 00:00:00, 종료일 다음 날 00:00:00(월말·연말 넘김)', () => {
@@ -98,6 +98,19 @@ describe('rawSearchArgs', () => {
     const master = rawSearchArgs('master', { threshold_min: '80', bin_name: 3 }, 1, 20);
     expect(sent(master.body)).toEqual({ page: 1, size: 20 });
   });
+
+  it.each(['master', 'measurements', 'collections'] as const)(
+    '%s: 조건 정의의 모든 입력란에 값이 있으면 모두 본문에 실린다(본문 생성에서 빠진 필드가 없다)',
+    (kind) => {
+      const fields: readonly { name: string; input: string }[] = RAW_CONDITIONS[kind].fields;
+      const conditions = Object.fromEntries(
+        fields.map((field, index) => [field.name, field.input === 'number' ? index + 0.5 : `값-${field.name}`]),
+      );
+      const body = sent(rawSearchArgs(kind, conditions, 3, 50).body);
+      expect(body).toEqual({ ...conditions, page: 3, size: 50 });
+      expect(Object.keys(conditions)).toHaveLength(fields.length);
+    },
+  );
 
   it('rawFieldOf는 서버 field가 null이어도 조건 영역 위에 보이게 null을 준다', () => {
     expect(rawFieldOf('master', null)).toBeNull();

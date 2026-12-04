@@ -5,7 +5,7 @@ import { ADMIN_MENU_SETTINGS_PATHS } from '../../api/config';
 import { mockDb } from '../../mocks/db';
 import { mockSuperAdmin } from '../../mocks/fixtures';
 import { apiUrl } from '../../mocks/handlers';
-import { mockPermissions } from '../../mocks/permissionsData';
+import { MOCK_MENU_SEEDS, mockPermissions } from '../../mocks/permissionsData';
 import { server } from '../../mocks/server';
 import {
   LONG_TEST_TIMEOUT_MS,
@@ -16,6 +16,7 @@ import {
   sidebar,
 } from '../../test/permissions';
 import { fieldErrorOf } from '../../test/renderApp';
+import { MENU_CREATION_ORDER } from './permissionsApi';
 
 relaxPermissionsAsyncTimeout();
 
@@ -183,6 +184,65 @@ describe('메뉴 설정(AC-10)', () => {
       releaseTree();
     }
     await settle();
+  });
+
+  it.each([
+    {
+      // 별도 데이터 관리(0)를 조치 요청 관리와 같은 1로: 지금 자리(앞)가 아니라 id 순서(조치 요청 관리 먼저)로 놓는다.
+      seed: { key: 'admin_raw_data', sort_order: 0 },
+      before: ['admin_operations', 'admin_raw_data', 'admin_requests', 'admin_results'],
+      save: { label: '별도 데이터 관리', sort_order: 1 },
+      after: ['admin_operations', 'admin_requests', 'admin_raw_data', 'admin_results'],
+    },
+    {
+      // 조치 요청 관리(5)를 별도 데이터 관리와 같은 3으로: 지금 자리(뒤)가 아니라 id 순서(조치 요청 관리 먼저)로 놓는다.
+      seed: { key: 'admin_requests', sort_order: 5 },
+      before: ['admin_operations', 'admin_results', 'admin_raw_data', 'admin_requests'],
+      save: { label: '조치 요청 관리', sort_order: 3 },
+      after: ['admin_operations', 'admin_results', 'admin_requests', 'admin_raw_data'],
+    },
+  ])(
+    '같은 부모 아래 sort_order가 같아지도록 저장하면 트리를 다시 받기 전에도 두 행이 메뉴 id 오름차순(백엔드 순서)이다: $save.label',
+    async ({ seed, before, save, after }) => {
+      mockPermissions.updateMenu(seed.key, { sort_order: seed.sort_order });
+      let treeCalls = 0;
+      let releaseTree: () => void = () => {};
+      const treeHeld = new Promise<void>((resolve) => {
+        releaseTree = resolve;
+      });
+      // 첫 조회는 그대로 두고, 저장 뒤 다시 받는 트리 응답은 테스트가 풀 때까지 붙잡는다.
+      server.use(
+        http.get(apiUrl(ADMIN_MENU_SETTINGS_PATHS.tree), async () => {
+          treeCalls += 1;
+          if (treeCalls > 1) await treeHeld;
+          return undefined;
+        }),
+      );
+      const { user, adminArea } = await openMenus();
+      try {
+        expect(rowNames(adminArea).slice(3, 7)).toEqual(before);
+
+        const order = within(adminArea).getByRole('textbox', { name: `${save.label} 순서` });
+        await user.clear(order);
+        await user.type(order, String(save.sort_order));
+        await user.click(within(adminArea).getByRole('button', { name: `${save.label} 저장` }));
+        await waitFor(() => expect(menuUpdateBodies()).toEqual([{ sort_order: save.sort_order }]));
+        await waitFor(() => expect(treeCalls).toBeGreaterThan(1));
+
+        // 트리 응답이 아직 오지 않았어도 id 순서다.
+        await waitFor(() => expect(rowNames(adminArea).slice(3, 7)).toEqual(after));
+        expect(treeCalls).toBe(2);
+      } finally {
+        releaseTree();
+      }
+      await settle();
+      // 다시 받은 트리(목은 백엔드와 같이 sort_order, 같으면 만든 순서로 정렬)도 같은 순서다.
+      await waitFor(() => expect(rowNames(adminArea).slice(3, 7)).toEqual(after));
+    },
+  );
+
+  it('정렬 2차 기준인 메뉴를 만든 순서는 목의 메뉴 시드(백엔드 MENU_SPECS 순서)와 같다', () => {
+    expect(MENU_CREATION_ORDER).toEqual(MOCK_MENU_SEEDS.map((seed) => seed.key));
   });
 
   it('순서·활성은 바뀐 항목만 보내고, 하위 메뉴를 비활성으로 저장하면 사이드바에서 사라진다', async () => {

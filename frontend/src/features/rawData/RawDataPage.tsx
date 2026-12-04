@@ -33,7 +33,7 @@ export function RawDataPage() {
   }
 
   return (
-    <section className="page page--dashboard page--raw-data" aria-labelledby={titleId}>
+    <section className="page page--dashboard" aria-labelledby={titleId}>
       <div className="dashboard-header">
         <h1 id={titleId}>{RAW_DATA_MESSAGES.title}</h1>
       </div>

@@ -188,6 +188,15 @@ export function rawFieldOf(kind: RawKind, field: string | null | undefined): str
   return fields.find((item) => item.name === field)?.name ?? null;
 }
 
+/**
+ * 검색 본문의 조건 부분: 그 종류의 요청 필드(쪽·쪽 크기 제외)를 모두 필수 키로 둔다(값은 비우면 undefined).
+ * 본문을 만들 때 요청 필드를 하나라도 빠뜨리면 '속성이 없다', 요청 필드가 아닌 이름을 넣으면 '알 수 없는 속성'으로
+ * tsc가 잡는다. 조건 정의(RAW_CONDITIONS)의 이름도 RawConditionName이라 요청 필드만 받는다.
+ */
+export type RawConditionBody<K extends RawKind> = {
+  [N in RawConditionName<K>]: RawSearchRequests[K][N];
+};
+
 /** 파일 종류별 검색 인자(그 종류의 생성 요청 타입으로 검사된다) */
 export type RawSearchArgs =
   | { kind: 'master'; body: RawBinSearchRequest }
@@ -208,57 +217,45 @@ function conditionReader<K extends RawKind>(conditions: RawConditions) {
   };
 }
 
-/** 적용한 조건·쪽·쪽 크기 → 그 파일 종류의 검색 본문 */
+/** 적용한 조건·쪽·쪽 크기 → 그 파일 종류의 검색 본문(조건 부분은 RawConditionBody로 요청 필드를 빠짐없이 덮는다) */
 export function rawSearchArgs(kind: RawKind, conditions: RawConditions, page: number, size: PageSize): RawSearchArgs {
   switch (kind) {
     case 'master': {
       const read = conditionReader<'master'>(conditions);
-      return {
-        kind,
-        body: {
-          loaded_from: read.text('loaded_from'),
-          loaded_to: read.text('loaded_to'),
-          bin_id: read.text('bin_id'),
-          bin_name: read.text('bin_name'),
-          zone_id: read.text('zone_id'),
-          zone_name: read.text('zone_name'),
-          bin_type: read.text('bin_type'),
-          threshold_min: read.number('threshold_min'),
-          threshold_max: read.number('threshold_max'),
-          page,
-          size,
-        },
+      const body: RawConditionBody<'master'> = {
+        loaded_from: read.text('loaded_from'),
+        loaded_to: read.text('loaded_to'),
+        bin_id: read.text('bin_id'),
+        bin_name: read.text('bin_name'),
+        zone_id: read.text('zone_id'),
+        zone_name: read.text('zone_name'),
+        bin_type: read.text('bin_type'),
+        threshold_min: read.number('threshold_min'),
+        threshold_max: read.number('threshold_max'),
       };
+      return { kind, body: { ...body, page, size } };
     }
     case 'measurements': {
       const read = conditionReader<'measurements'>(conditions);
-      return {
-        kind,
-        body: {
-          measured_from: read.text('measured_from'),
-          measured_to: read.text('measured_to'),
-          measurement_id: read.text('measurement_id'),
-          bin_id: read.text('bin_id'),
-          fill_min: read.number('fill_min'),
-          fill_max: read.number('fill_max'),
-          page,
-          size,
-        },
+      const body: RawConditionBody<'measurements'> = {
+        measured_from: read.text('measured_from'),
+        measured_to: read.text('measured_to'),
+        measurement_id: read.text('measurement_id'),
+        bin_id: read.text('bin_id'),
+        fill_min: read.number('fill_min'),
+        fill_max: read.number('fill_max'),
       };
+      return { kind, body: { ...body, page, size } };
     }
     case 'collections': {
       const read = conditionReader<'collections'>(conditions);
-      return {
-        kind,
-        body: {
-          collected_from: read.text('collected_from'),
-          collected_to: read.text('collected_to'),
-          collection_id: read.text('collection_id'),
-          bin_id: read.text('bin_id'),
-          page,
-          size,
-        },
+      const body: RawConditionBody<'collections'> = {
+        collected_from: read.text('collected_from'),
+        collected_to: read.text('collected_to'),
+        collection_id: read.text('collection_id'),
+        bin_id: read.text('bin_id'),
       };
+      return { kind, body: { ...body, page, size } };
     }
   }
 }

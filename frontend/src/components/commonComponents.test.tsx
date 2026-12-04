@@ -205,17 +205,25 @@ describe('DelayedSpinner와 지연 로딩 대체 화면(가짜 타이머)', () =
     expect(screen.getByText('나중 스피너')).toBeInTheDocument();
   }
 
-  it('이어 받은 시작 시각은 한 번 쓰면 지워져, 넘겨주는 스피너가 남아 있어도 나중에 무관하게 마운트된 스피너는 지연을 다시 센다', () => {
+  it('넘겨주는 스피너가 아직 마운트된 동안 마운트된 무관한 스피너는 이어 받지 않고 300ms 동안 보이지 않으며, 기록을 쓰지 않아 넘겨주는 스피너가 사라진 직후 마운트된 스피너는 이어 받는다', () => {
     render(<HandOffHost />);
     act(() => vi.advanceTimersByTime(SPINNER_DELAY_MS));
     expect(screen.getByText('넘겨주는 스피너')).toBeInTheDocument();
 
-    // 첫 스피너는 넘겨주는 스피너의 시작 시각을 이어 받아 곧바로 보인다.
+    // 넘겨주는 스피너가 화면에 있는 동안 마운트: 이어 받지 않고 지연을 처음부터 센다.
     click('첫 스피너 보이기');
+    expect(screen.queryByText('첫 스피너')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.spinner-placeholder')).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(SPINNER_DELAY_MS - 1));
+    expect(screen.queryByText('첫 스피너')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1));
     expect(screen.getByText('첫 스피너')).toBeInTheDocument();
 
-    act(() => vi.advanceTimersByTime(5000));
-    expectLaterWaitsFullDelay();
+    // 넘겨주는 스피너가 사라진 직후(유효 시간 안) 마운트된 스피너는 이어 받아 곧바로 보인다.
+    click('넘겨주는 스피너 닫기');
+    act(() => vi.advanceTimersByTime(HAND_OFF_WINDOW_MS));
+    click('나중 스피너 보이기');
+    expect(screen.getByText('나중 스피너')).toBeInTheDocument();
   });
 
   it('넘겨주는 스피너가 언마운트된 직후 마운트된 스피너는 이어 받고, 그 뒤 마운트된 스피너는 이어 받지 않는다', () => {

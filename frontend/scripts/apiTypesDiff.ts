@@ -66,7 +66,7 @@ export function checkInputs(
   if (files.openapi === null || !isJson(files.openapi)) {
     return {
       proceed: false,
-      message: `${paths.openapiPath}가 없거나 읽을 수 없습니다. frontend/에서 먼저 npm run api:export를 실행하세요.`,
+      message: `${paths.openapiPath}이 없거나 읽을 수 없습니다. frontend/에서 먼저 npm run api:export를 실행하세요.`,
     };
   }
   if (files.schema === null) {

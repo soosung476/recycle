@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { toApiError } from '../../api/errors';
 import type { ResultApplyResponse, ResultBatchView, ResultType } from '../../api/types';
 import { useAppDispatch } from '../../app/hooks';
@@ -182,16 +182,16 @@ function UploadForm({ selected, onUploaded, onBatchGone }: UploadFormProps) {
   );
 }
 
-/** 대기 묶음의 준비 여부(색+텍스트) */
+/** 대기 묶음의 준비 여부(색+텍스트). 오류 칸과 빈 칸이 함께 있으면 둘 다 적고, 오류가 있으면 경고 색이다. */
 function readiness(batch: ResultBatchView) {
   if (batch.ready) return <StatusBadge tone="normal" label="반영 준비됨" />;
+  const labels = (types: readonly ResultType[]) => types.map((type) => RESULT_TYPE_LABELS[type]).join('·');
   const invalid = RESULT_TYPES.filter((type) => batch.files[type]?.valid === false);
-  if (invalid.length > 0) {
-    return <StatusBadge tone="warning" label={`오류 있음: ${invalid.map((type) => RESULT_TYPE_LABELS[type]).join('·')}`} />;
-  }
-  return (
-    <StatusBadge tone="unknown" label={`없음: ${batch.missing.map((type) => RESULT_TYPE_LABELS[type]).join('·')}`} />
-  );
+  const parts = [
+    ...(invalid.length > 0 ? [`오류 있음: ${labels(invalid)}`] : []),
+    ...(batch.missing.length > 0 ? [`없음: ${labels(batch.missing)}`] : []),
+  ];
+  return <StatusBadge tone={invalid.length > 0 ? 'warning' : 'unknown'} label={parts.join(' · ')} />;
 }
 
 interface BatchListProps {
@@ -260,12 +260,16 @@ function SelectedBatch({
 }) {
   const query = useResultBatchQuery(batchId);
   const batch = query.currentData ?? (query.isFetching ? query.data : undefined);
+  const gone = query.isError && toApiError(query.error).status === 404;
+  // 만료·취소·반영된 묶음(404): 선택을 풀고 대기 목록을 실제로 다시 받으며 안내한다(상위 onGone).
+  useEffect(() => {
+    if (gone) onGone();
+  }, [gone, onGone]);
   if (batch && batch.batch_id === batchId) {
     return <BatchDetail batch={batch} access={access} onApplied={onApplied} onCancelled={onCancelled} onGone={onGone} />;
   }
+  if (gone) return null;
   if (query.isError) {
-    const error = toApiError(query.error);
-    if (error.status === 404) return <p className="dashboard-notice">{RESULTS_MESSAGES.batchNotFound}</p>;
     return <ErrorNotice onRetry={() => void query.refetch()} retrying={query.isFetching} />;
   }
   return <DelayedSpinner label={RESULTS_MESSAGES.batchLoading} />;
