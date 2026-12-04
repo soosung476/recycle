@@ -244,9 +244,10 @@ export interface BinFilters extends DashboardFilters {
  */
 export type BinListTab = 'recommended' | 'all' | 'unknown';
 
-/** all 탭의 상태 필터. 다른 탭에서는 null이다. */
+/** all 탭의 상태 필터. 다른 탭에서는 null을 보낸다(서버는 무시). */
 export type BinStatusFilter = 'over' | 'normal';
 
+/** zone은 구역 이름 → 구역 ID 순 */
 export type BinSortKey =
   | 'bin_id'
   | 'bin_name'
@@ -282,7 +283,7 @@ export interface BinListRequest {
   sort: BinSort | null;
   /** 1부터 */
   page: number;
-  page_size: BinPageSize;
+  size: BinPageSize;
 }
 
 /** 목록 행: 기간 종료 시점의 최신 상태(bin_latest) */
@@ -321,7 +322,7 @@ export interface BinListResult {
   total: number;
   /** 서버가 보정한 쪽(마지막 쪽을 넘으면 마지막 쪽, total 0이면 1) */
   page: number;
-  page_size: BinPageSize;
+  size: BinPageSize;
   items: BinRow[];
 }
 

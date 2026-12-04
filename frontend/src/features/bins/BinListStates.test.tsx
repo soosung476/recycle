@@ -202,7 +202,7 @@ describe('수거함 목록 상태별 표시(AC-5)', () => {
       keyword: '',
       sort: null,
       page: 1,
-      page_size: 20,
+      size: 20,
     });
     const conditions = await screen.findByRole('region', { name: '조회 조건' });
     expect(within(conditions).getByLabelText('시작 날짜')).toHaveValue('2026-11-28');

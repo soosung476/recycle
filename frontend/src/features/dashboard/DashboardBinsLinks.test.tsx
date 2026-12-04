@@ -58,7 +58,7 @@ describe('대시보드 → 수거함 연결(AC-9)', () => {
       keyword: '',
       sort: null,
       page: 1,
-      page_size: 20,
+      size: 20,
     });
     expect(router.state.location.search).toBe('');
     expect(await screen.findByRole('tab', { name: /^전체/ }, { timeout: FIRST_LOAD_TIMEOUT_MS })).toHaveAttribute(
@@ -82,7 +82,7 @@ describe('대시보드 → 수거함 연결(AC-9)', () => {
     await screen.findByRole('tab', { name: /^미확인/ }, { timeout: FIRST_LOAD_TIMEOUT_MS });
     await user.click(tab('미확인'));
     await user.selectOptions(await screen.findByLabelText('한 페이지 행 수'), '50');
-    await waitFor(() => expect(listBodies('user').at(-1)).toMatchObject({ tab: 'unknown', page_size: 50 }));
+    await waitFor(() => expect(listBodies('user').at(-1)).toMatchObject({ tab: 'unknown', size: 50 }));
 
     await user.click(within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('link', { name: '대시보드' }));
     await waitForPath(router, '/dashboard');
@@ -103,7 +103,7 @@ describe('대시보드 → 수거함 연결(AC-9)', () => {
       keyword: '',
       sort: null,
       page: 1,
-      page_size: 50,
+      size: 50,
     });
   });
 

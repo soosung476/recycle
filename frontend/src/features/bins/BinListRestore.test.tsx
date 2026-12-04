@@ -66,7 +66,7 @@ async function applyAllTabFillDesc(user: RenderedApp['user'], zoneId: string | n
   await waitFor(() => expect(lastListBody('user')).toMatchObject({ sort: FILL_DESC }));
   await waitForListLoaded();
   await user.selectOptions(within(listRegion()).getByLabelText('한 페이지 행 수'), '10');
-  await waitFor(() => expect(lastListBody('user')).toMatchObject({ page_size: 10, page: 1 }));
+  await waitFor(() => expect(lastListBody('user')).toMatchObject({ size: 10, page: 1 }));
   await waitForListLoaded();
 }
 
@@ -105,7 +105,7 @@ describe('목록 위치 복원(AC-7)', () => {
       keyword: '',
       sort: FILL_DESC,
       page: 2,
-      page_size: 10,
+      size: 10,
     });
     const target = expected[3];
 
@@ -159,7 +159,7 @@ describe('목록 위치 복원(AC-7)', () => {
       keyword: '',
       sort: FILL_DESC,
       page: 1,
-      page_size: 10,
+      size: 10,
     });
     const target = expected[expected.length - 1];
 
@@ -216,7 +216,7 @@ describe('목록 위치 복원(AC-7)', () => {
 
       // 조건(전체 탭)은 그대로 다시 부른다.
       await waitFor(() => expect(binsCalls('user').list).toBeGreaterThan(listCallsBefore));
-      expect(lastListBody('user')).toMatchObject({ tab: 'all', page: 1, page_size: 20 });
+      expect(lastListBody('user')).toMatchObject({ tab: 'all', page: 1, size: 20 });
       await waitFor(() => expect(binTableIds()).toContain(target));
       await waitForListLoaded();
       await settle();
@@ -259,7 +259,7 @@ describe('목록 위치 복원(AC-7)', () => {
       keyword: '',
       sort: null,
       page: 1,
-      page_size: 20,
+      size: 20,
     });
     expect(mockDb.currentSession()?.user.login_id).toBe(mockAdmin.user.login_id);
     const conditions = await screen.findByRole('region', { name: '조회 조건' });

@@ -198,7 +198,8 @@ export function expectedRecommended(rows: readonly ExpectedBin[]): ExpectedBin[]
 const SORT_FIELD: Record<BinSortKey, (row: ExpectedBin) => string | number | null> = {
   bin_id: (row) => row.bin_id,
   bin_name: (row) => row.bin_name,
-  zone: (row) => row.zone_id,
+  /** 구역 이름 → 구역 ID 순 */
+  zone: (row) => `${row.zone_name}\u0000${row.zone_id}`,
   fill_pct: (row) => row.fill,
   excess_pct: (row) => row.excess,
   measured_at: (row) => row.measured_at,

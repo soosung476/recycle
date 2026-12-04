@@ -55,7 +55,7 @@ describe('사용자 수거함 목록 기본(AC-3)', () => {
       keyword: '',
       sort: null,
       page: 1,
-      page_size: 20,
+      size: 20,
     });
     expect(binsCalls('user').filters).toBeGreaterThanOrEqual(1);
     expect(binsCalls('admin')).toEqual({ filters: 0, list: 0, detail: 0, inspection: 0 });
@@ -144,7 +144,7 @@ describe('목록 조작(AC-4)', () => {
         keyword: '실습',
         sort: null,
         page: 1,
-        page_size: 20,
+        size: 20,
       }),
     );
     const conditionRows = expectedConditionRows(DEFAULT_PERIOD, {
@@ -178,12 +178,12 @@ describe('목록 조작(AC-4)', () => {
 
     // 2쪽에 있다가 정렬을 바꾸면 1쪽으로 간다.
     await user.selectOptions(within(listRegion()).getByLabelText('한 페이지 행 수'), '10');
-    await waitFor(() => expect(lastListBody('user')).toMatchObject({ page_size: 10, page: 1 }));
+    await waitFor(() => expect(lastListBody('user')).toMatchObject({ size: 10, page: 1 }));
     // 행 수 10의 응답을 받은 뒤에 '다음'을 누른다(쪽 계산은 보이는 응답의 행 수로 한다).
     expect(await within(listRegion()).findByText(`총 ${allRows.length}개 중 1–10`)).toBeInTheDocument();
     await waitForListLoaded();
     await user.click(within(listRegion()).getByRole('button', { name: '다음' }));
-    await waitFor(() => expect(lastListBody('user')).toMatchObject({ page_size: 10, page: 2 }));
+    await waitFor(() => expect(lastListBody('user')).toMatchObject({ size: 10, page: 2 }));
     expect(
       await within(listRegion()).findByText(`총 ${allRows.length}개 중 11–20`),
     ).toBeInTheDocument();
@@ -211,7 +211,7 @@ describe('목록 조작(AC-4)', () => {
     expect(router.state.location.search).toBe('');
   });
 
-  it('(③) 행 수를 10으로 바꾸면 page_size 10·page 1, "다음"을 누르면 page 2와 "총 N개 중 11–20"이 보인다', async () => {
+  it('(③) 행 수를 10으로 바꾸면 size 10·page 1, "다음"을 누르면 page 2와 "총 N개 중 11–20"이 보인다', async () => {
     const { user, router } = await openBinList('/bins', mockUser);
     await user.click(tab('전체'));
     const allRows = expectedAllTab(expectedConditionRows(DEFAULT_PERIOD, { zoneIds: USER01_ZONES }));
@@ -219,14 +219,14 @@ describe('목록 조작(AC-4)', () => {
 
     await user.selectOptions(within(listRegion()).getByLabelText('한 페이지 행 수'), '10');
     await waitFor(() =>
-      expect(lastListBody('user')).toMatchObject({ tab: 'all', page_size: 10, page: 1 }),
+      expect(lastListBody('user')).toMatchObject({ tab: 'all', size: 10, page: 1 }),
     );
     expect(await within(listRegion()).findByText(`총 ${allRows.length}개 중 1–10`)).toBeInTheDocument();
     await waitForListLoaded();
     expect(within(listRegion()).getByRole('button', { name: '이전' })).toBeDisabled();
 
     await user.click(within(listRegion()).getByRole('button', { name: '다음' }));
-    await waitFor(() => expect(lastListBody('user')).toMatchObject({ page_size: 10, page: 2 }));
+    await waitFor(() => expect(lastListBody('user')).toMatchObject({ size: 10, page: 2 }));
     expect(await within(listRegion()).findByText(`총 ${allRows.length}개 중 11–20`)).toBeInTheDocument();
     expect(binTableRows()).toHaveLength(10);
     expect(router.state.location.search).toBe('');
@@ -270,7 +270,7 @@ describe('목록 조작(AC-4)', () => {
     expect(await within(listRegion()).findByText(`총 ${allRows.length}개 중 1–10`)).toBeInTheDocument();
     await waitForListLoaded();
     expect(binTableRows()).toHaveLength(10);
-    expect(lastListBody('user')).toMatchObject({ tab: 'all', page_size: 10, page: 1 });
+    expect(lastListBody('user')).toMatchObject({ tab: 'all', size: 10, page: 1 });
     expect(within(listRegion()).getAllByRole('button', { name: /^\d+쪽$/ })).toHaveLength(
       Math.ceil(allRows.length / 10),
     );

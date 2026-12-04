@@ -63,6 +63,7 @@ const SORT_KEYS: readonly BinSortKey[] = [
   'last_collected_at',
 ];
 /** 미확인 탭은 값이 없는 열(적재율·초과 폭·측정 시각)로 정렬하지 않는다. */
+const MAX_PAGE = 100_000;
 const UNKNOWN_SORT_KEYS: readonly BinSortKey[] = ['bin_id', 'bin_name', 'zone', 'last_collected_at'];
 
 /** 수거함 메뉴 경로(영역별). 이 메뉴의 실행권으로 API 접근을 판정한다. */
@@ -133,7 +134,8 @@ type SortValue = string | number | null;
 const SORT_VALUE: Record<BinSortKey, (row: BinRow) => SortValue> = {
   bin_id: (row) => row.bin_id,
   bin_name: (row) => row.bin_name,
-  zone: (row) => row.zone_id,
+  /** 구역 이름 → 구역 ID 순(백엔드 ⑦-2). \u0000은 어떤 글자보다 앞이라 이름 비교가 먼저 끝난다 */
+  zone: (row) => `${row.zone_name}\u0000${row.zone_id}`,
   fill_pct: (row) => row.fill_pct,
   excess_pct: (row) => row.excess_pct,
   measured_at: (row) => row.measured_at,
@@ -240,10 +242,11 @@ export function binListFor(account: MockAccount, body: unknown): MockDashboardOu
     return badRequest('VALIDATION_ERROR', INVALID_VALUE_MESSAGE, 'tab');
   }
   const listTab = tab as BinListTab;
-  const status = field(body, 'status');
-  const statusAllowed =
-    status === null || (listTab === 'all' && STATUSES.includes(status as BinStatusFilter));
-  if (!statusAllowed) return badRequest('VALIDATION_ERROR', INVALID_VALUE_MESSAGE, 'status');
+  // all 탭이 아니면 status는 무시한다(백엔드 ⑦-2)
+  const status = listTab === 'all' ? field(body, 'status') : null;
+  if (status !== null && !STATUSES.includes(status as BinStatusFilter)) {
+    return badRequest('VALIDATION_ERROR', INVALID_VALUE_MESSAGE, 'status');
+  }
   const rawKeyword = field(body, 'keyword');
   if (typeof rawKeyword !== 'string') {
     return badRequest('VALIDATION_ERROR', INVALID_VALUE_MESSAGE, 'keyword');
@@ -256,12 +259,13 @@ export function binListFor(account: MockAccount, body: unknown): MockDashboardOu
     return badRequest('VALIDATION_ERROR', SORT_NOT_ALLOWED_MESSAGE, 'sort');
   }
   const page = field(body, 'page');
-  if (typeof page !== 'number' || !Number.isInteger(page) || page < 1) {
+  // 상한은 백엔드 MAX_PAGE(100000). 그 아래에서 마지막 쪽을 넘으면 마지막 쪽으로 보정한다
+  if (typeof page !== 'number' || !Number.isInteger(page) || page < 1 || page > MAX_PAGE) {
     return badRequest('VALIDATION_ERROR', INVALID_VALUE_MESSAGE, 'page');
   }
-  const pageSize = field(body, 'page_size');
+  const pageSize = field(body, 'size');
   if (!BIN_PAGE_SIZES.includes(pageSize as BinPageSize)) {
-    return badRequest('VALIDATION_ERROR', INVALID_VALUE_MESSAGE, 'page_size');
+    return badRequest('VALIDATION_ERROR', INVALID_VALUE_MESSAGE, 'size');
   }
   const size = pageSize as BinPageSize;
 
@@ -302,7 +306,7 @@ export function binListFor(account: MockAccount, body: unknown): MockDashboardOu
         counts: countBinTabs(rows),
         total,
         page: currentPage,
-        page_size: size,
+        size,
         items: tabRows.slice(start, start + size),
       },
     },

@@ -68,12 +68,12 @@ describe('목 정렬·건수 함수(AC-10)', () => {
     ]);
   });
 
-  it('최근 수거 시각·구역(zone_id)·이름 정렬도 null은 뒤, 동점은 bin_id 오름차순이다', () => {
+  it('최근 수거 시각·구역(이름→ID)·이름 정렬도 null은 뒤, 동점은 bin_id 오름차순이다', () => {
     const rows = [
-      row('B004', { last_collected_at: null, zone_id: 'PZ002', bin_name: '나' }),
-      row('B003', { last_collected_at: '2026-11-28 09:00:00', zone_id: 'PZ001', bin_name: '가' }),
-      row('B002', { last_collected_at: '2026-11-28 12:00:00', zone_id: 'PZ002', bin_name: '가' }),
-      row('B001', { last_collected_at: '2026-11-28 09:00:00', zone_id: 'PZ001', bin_name: '다' }),
+      row('B004', { last_collected_at: null, zone_id: 'PZ005', zone_name: '가', bin_name: '나' }),
+      row('B003', { last_collected_at: '2026-11-28 09:00:00', zone_id: 'PZ001', zone_name: '나', bin_name: '가' }),
+      row('B002', { last_collected_at: '2026-11-28 12:00:00', zone_id: 'PZ002', zone_name: '가', bin_name: '가' }),
+      row('B001', { last_collected_at: '2026-11-28 09:00:00', zone_id: 'PZ001', zone_name: '나', bin_name: '다' }),
     ];
     expect(ids(sortBinRows(rows, 'unknown', { key: 'last_collected_at', direction: 'desc' }))).toEqual([
       'B002', 'B001', 'B003', 'B004',
@@ -81,7 +81,9 @@ describe('목 정렬·건수 함수(AC-10)', () => {
     expect(ids(sortBinRows(rows, 'unknown', { key: 'last_collected_at', direction: 'asc' }))).toEqual([
       'B001', 'B003', 'B002', 'B004',
     ]);
-    expect(ids(sortBinRows(rows, 'all', { key: 'zone', direction: 'desc' }))).toEqual(['B002', 'B004', 'B001', 'B003']);
+    // 구역은 이름이 먼저이고, 이름이 같으면 구역 ID다(PZ002·PZ005가 같은 이름)
+    expect(ids(sortBinRows(rows, 'all', { key: 'zone', direction: 'asc' }))).toEqual(['B002', 'B004', 'B001', 'B003']);
+    expect(ids(sortBinRows(rows, 'all', { key: 'zone', direction: 'desc' }))).toEqual(['B001', 'B003', 'B004', 'B002']);
     expect(ids(sortBinRows(rows, 'all', { key: 'bin_name', direction: 'asc' }))).toEqual(['B002', 'B003', 'B004', 'B001']);
   });
 
@@ -115,7 +117,7 @@ const BASE: BinListRequest = {
   keyword: '',
   sort: null,
   page: 1,
-  page_size: 20,
+  size: 20,
 };
 
 async function post(path: string, body: unknown) {
@@ -133,17 +135,26 @@ describe('수거함 목 API 계약(R-2)', () => {
     ['담당 밖 구역', { zone_id: 'PZ003' }, 'zone_id'],
     ['범위에 없는 유형', { bin_type: '투명페트병' }, 'bin_type'],
     ['없는 탭', { tab: 'over' }, 'tab'],
-    ['수거 권장 탭의 상태', { status: 'over' }, 'status'],
+    ['전체 탭의 없는 상태', { tab: 'all', status: 'hidden' }, 'status'],
     ['51자 검색어', { keyword: 'a'.repeat(51) }, 'keyword'],
     ['미확인 탭의 적재율 정렬', { tab: 'unknown', sort: { key: 'fill_pct', direction: 'asc' } }, 'sort'],
     ['없는 정렬 key', { tab: 'all', sort: { key: 'threshold', direction: 'asc' } }, 'sort'],
     ['0쪽', { page: 0 }, 'page'],
-    ['행 수 30', { page_size: 30 }, 'page_size'],
+    ['상한(100000)을 넘는 쪽', { page: 100_001 }, 'page'],
+    ['행 수 30', { size: 30 }, 'size'],
   ])('사용자 list: %s는 400 field가 맞다', async (_label, patch, field) => {
     mockDb.signIn(mockUser);
     const { status, body } = await post(BIN_PATHS.user.list, { ...BASE, ...patch });
     expect(status).toBe(400);
     expect(body).toMatchObject({ code: 'VALIDATION_ERROR', field });
+  });
+
+  it('all 탭이 아니면 status를 무시한다(백엔드 ⑦-2)', async () => {
+    mockDb.signIn(mockUser);
+    const withStatus = await post(BIN_PATHS.user.list, { ...BASE, status: 'over' });
+    const withoutStatus = await post(BIN_PATHS.user.list, BASE);
+    expect(withStatus.status).toBe(200);
+    expect(withStatus.body).toEqual(withoutStatus.body);
   });
 
   it('형식이 틀린 기간은 400 INVALID_DATETIME field period_start', async () => {
@@ -166,7 +177,7 @@ describe('수거함 목 API 계약(R-2)', () => {
 
   it('마지막 쪽을 넘는 page는 마지막 쪽으로 보정하고, 미확인 탭은 허용된 정렬을 쓴다', async () => {
     mockDb.signIn(mockSuperAdmin);
-    const { status, body } = await post(BIN_PATHS.admin.list, { ...BASE, tab: 'all', page: 99, page_size: 50 });
+    const { status, body } = await post(BIN_PATHS.admin.list, { ...BASE, tab: 'all', page: 99, size: 50 });
     expect(status).toBe(200);
     const result = body.result as { total: number; page: number; items: unknown[] };
     expect(result.page).toBe(Math.ceil(result.total / 50));

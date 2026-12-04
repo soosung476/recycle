@@ -74,7 +74,7 @@ function toListArgs(area: Area, conditions: BinListConditions): BinListArgs {
     keyword: conditions.keyword,
     sort: conditions.tab === 'recommended' ? null : conditions.sort,
     page: conditions.page,
-    page_size: conditions.pageSize,
+    size: conditions.pageSize,
   };
 }
 
@@ -318,7 +318,7 @@ export function BinListPage({ area }: { area: Area }) {
             <BinListPagination
               total={result.total}
               page={result.page}
-              pageSize={result.page_size}
+              pageSize={result.size}
               selectedPageSize={active.pageSize}
               onPage={(page) => dispatch(binListPageSelected({ area, page }))}
               onPageSize={(pageSize) => dispatch(binListPageSizeSelected({ area, pageSize }))}
