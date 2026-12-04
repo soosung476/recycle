@@ -14,8 +14,8 @@ import type {
   RegisteredVia,
   Role,
   SignupRequest,
-  UpdateMyProfileRequest,
 } from '../api/types';
+import type { ProfileUpdateBody } from '../features/account/validation';
 import { formatKst } from '../lib/kst';
 import { stripLikeServer } from '../lib/strip';
 import {
@@ -197,7 +197,7 @@ function createMockDb() {
     account.profile.updated_at = nowKst();
   }
 
-  function applyProfileChanges(account: MockAccount, changes: Partial<UpdateMyProfileRequest>): string[] {
+  function applyProfileChanges(account: MockAccount, changes: Partial<ProfileUpdateBody>): string[] {
     const changed: string[] = [];
     if (changes.display_name !== undefined && changes.display_name !== account.user.display_name) {
       account.user.display_name = changes.display_name;
@@ -378,7 +378,7 @@ function createMockDb() {
         password: request.password,
         profile: {
           email: request.email,
-          phone: request.phone,
+          phone: request.phone ?? null,
           status: 'active',
           created_at: now,
           registered_via: registeredVia,
@@ -401,12 +401,12 @@ function createMockDb() {
      * 보낸 항목만 바꾸고 실제로 바뀐 항목 이름을 돌려준다(display_name·email·phone 순).
      * phone이 null이면 삭제한다. 바뀐 것이 있으면 최근 변경 시각을 바꾼다. 이력은 부르는 쪽이 남긴다.
      */
-    applyProfileChanges(accountId: string, changes: Partial<UpdateMyProfileRequest>): string[] {
+    applyProfileChanges(accountId: string, changes: Partial<ProfileUpdateBody>): string[] {
       return applyProfileChanges(requireAccount(accountId), changes);
     },
 
     /** 내 정보 수정(본인). 바뀐 항목이 있으면 `update_profile` 이력을 남긴다. */
-    updateProfile(accountId: string, request: UpdateMyProfileRequest): MockAccount {
+    updateProfile(accountId: string, request: ProfileUpdateBody): MockAccount {
       const account = requireAccount(accountId);
       const changed = applyProfileChanges(account, request);
       if (changed.length > 0) {

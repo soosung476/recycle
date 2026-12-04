@@ -10,6 +10,7 @@
  */
 import type {
   ActionCell,
+  ApiErrorBody,
   AdminMenuNode,
   AdminMenuTree,
   DelegationItem,
@@ -41,7 +42,7 @@ import {
 } from './permissionsData';
 
 type Outcome<T> = MockDashboardOutcome<T>;
-type ErrorBody = { code: string; message: string; field?: string };
+type ErrorBody = Pick<ApiErrorBody, 'code' | 'message' | 'field'>;
 
 const MAX_PAGE = 100_000;
 const MAX_PAGE_SIZE = 100;

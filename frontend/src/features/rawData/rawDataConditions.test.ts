@@ -1,6 +1,6 @@
 /** 조회 조건 변환·검사(S8 R-4). 기대값은 테스트가 따로 적는다. */
 import { describe, expect, it } from 'vitest';
-import { buildRawConditions, rawFieldOf, sameConditions } from './rawDataConditions';
+import { buildRawConditions, rawFieldOf, rawSearchArgs, sameConditions } from './rawDataConditions';
 
 describe('buildRawConditions', () => {
   it('날짜는 시작일 00:00:00, 종료일 다음 날 00:00:00(월말·연말 넘김)', () => {
@@ -71,5 +71,35 @@ describe('보조 함수', () => {
     expect(sameConditions({ a: 1, b: 'x' }, { b: 'x', a: 1 })).toBe(true);
     expect(sameConditions({ a: 1 }, { a: 1, b: 'x' })).toBe(false);
     expect(sameConditions({ a: 1 }, { a: '1' })).toBe(false);
+  });
+});
+
+describe('rawSearchArgs', () => {
+  /** 실제로 보내는 JSON 본문(undefined 조건은 싣지 않는다) */
+  const sent = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
+
+  it('파일 종류의 검색 본문으로 바꾸고 비운 조건은 본문에 싣지 않는다', () => {
+    const master = rawSearchArgs('master', { bin_id: 'B001', threshold_min: 80, loaded_to: '2026-12-02 00:00:00' }, 2, 50);
+    expect(master.kind).toBe('master');
+    expect(sent(master.body)).toEqual({ bin_id: 'B001', threshold_min: 80, loaded_to: '2026-12-02 00:00:00', page: 2, size: 50 });
+
+    const measurements = rawSearchArgs('measurements', { fill_min: -1, fill_max: 0.5, measurement_id: 'M1' }, 1, 20);
+    expect(measurements.kind).toBe('measurements');
+    expect(sent(measurements.body)).toEqual({ fill_min: -1, fill_max: 0.5, measurement_id: 'M1', page: 1, size: 20 });
+
+    const collections = rawSearchArgs('collections', {}, 1, 10);
+    expect(collections.kind).toBe('collections');
+    expect(sent(collections.body)).toEqual({ page: 1, size: 10 });
+  });
+
+  it('그 종류에 없는 조건과 값 형식이 다른 조건은 싣지 않는다', () => {
+    const collections = rawSearchArgs('collections', { fill_min: 1, collected_from: '2026-11-30 00:00:00' }, 1, 20);
+    expect(sent(collections.body)).toEqual({ collected_from: '2026-11-30 00:00:00', page: 1, size: 20 });
+    const master = rawSearchArgs('master', { threshold_min: '80', bin_name: 3 }, 1, 20);
+    expect(sent(master.body)).toEqual({ page: 1, size: 20 });
+  });
+
+  it('rawFieldOf는 서버 field가 null이어도 조건 영역 위에 보이게 null을 준다', () => {
+    expect(rawFieldOf('master', null)).toBeNull();
   });
 });

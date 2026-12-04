@@ -1,16 +1,7 @@
 import { skipToken } from '@reduxjs/toolkit/query';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { isTransientError, toApiError } from '../../api/errors';
-import type {
-  ApiError,
-  PageResponse,
-  PageSize,
-  RawBinSearchRequest,
-  RawCollectionSearchRequest,
-  RawDataFile,
-  RawKind,
-  RawMeasurementSearchRequest,
-} from '../../api/types';
+import type { ApiError, PageResponse, PageSize, RawDataFile, RawKind } from '../../api/types';
 import { DelayedSpinner } from '../../components/DelayedSpinner';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { FormAlert } from '../../components/form/FormAlert';
@@ -23,9 +14,11 @@ import {
   buildRawConditions,
   RAW_CONDITIONS,
   rawFieldOf,
+  rawSearchArgs,
   sameConditions,
   type RawConditions,
   type RawFormValues,
+  type RawSearchArgs,
   type RawTabState,
 } from './rawDataConditions';
 import { RAW_DATA_MESSAGES, RAW_FALLBACK_HEADERS, RAW_KIND_LABELS, RAW_SORT_NOTES, RAW_SOURCE_COLUMNS } from './rawDataLabels';
@@ -60,20 +53,14 @@ function conditionError(error: unknown): ApiError | null {
 }
 
 /** 선택한 파일 종류의 검색만 보낸다(나머지는 skipToken). 훅 순서는 늘 같다. */
-function useRawSearch(kind: RawKind, args: Record<string, string | number>): SearchQuery {
-  const bins = useSearchRawBinsQuery(kind === 'master' ? (args as unknown as RawBinSearchRequest) : skipToken, QUERY_OPTIONS);
-  const measurements = useSearchRawMeasurementsQuery(
-    kind === 'measurements' ? (args as unknown as RawMeasurementSearchRequest) : skipToken,
-    QUERY_OPTIONS,
-  );
-  const collections = useSearchRawCollectionsQuery(
-    kind === 'collections' ? (args as unknown as RawCollectionSearchRequest) : skipToken,
-    QUERY_OPTIONS,
-  );
-  const query = kind === 'master' ? bins : kind === 'measurements' ? measurements : collections;
-  const list = query.currentData ?? (query.isFetching ? query.data : undefined);
+function useRawSearch(args: RawSearchArgs): SearchQuery {
+  const bins = useSearchRawBinsQuery(args.kind === 'master' ? args.body : skipToken, QUERY_OPTIONS);
+  const measurements = useSearchRawMeasurementsQuery(args.kind === 'measurements' ? args.body : skipToken, QUERY_OPTIONS);
+  const collections = useSearchRawCollectionsQuery(args.kind === 'collections' ? args.body : skipToken, QUERY_OPTIONS);
+  const query = args.kind === 'master' ? bins : args.kind === 'measurements' ? measurements : collections;
+  const list: PageResponse<RawRow> | undefined = query.currentData ?? (query.isFetching ? query.data : undefined);
   return {
-    list: list as unknown as PageResponse<RawRow> | undefined,
+    list,
     isFetching: query.isFetching,
     isError: query.isError,
     error: query.error,
@@ -360,8 +347,7 @@ interface RawFilePanelProps {
  * 조건·쪽·쪽 크기는 상위(RawDataPage)가 탭마다 갖고 있어 탭을 바꿨다가 돌아와도 유지된다.
  */
 export function RawFilePanel({ kind, files, state, onChange }: RawFilePanelProps) {
-  const args = { ...state.conditions, page: state.page, size: state.size };
-  const search = useRawSearch(kind, args);
+  const search = useRawSearch(rawSearchArgs(kind, state.conditions, state.page, state.size));
   const serverError = conditionError(search.error);
   const data = files.currentData ?? files.data;
   const headers = data?.files.find((file) => file.kind === kind)?.headers ?? RAW_FALLBACK_HEADERS[kind];

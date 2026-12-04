@@ -3,7 +3,13 @@
  * 입력란 이름은 서버 요청 필드와 같다(서버 `field` 오류를 그 입력란에 붙인다).
  */
 import dayjs from 'dayjs';
-import type { PageSize, RawKind } from '../../api/types';
+import type {
+  PageSize,
+  RawBinSearchRequest,
+  RawCollectionSearchRequest,
+  RawKind,
+  RawMeasurementSearchRequest,
+} from '../../api/types';
 import type { FieldErrors } from '../../components/form/formErrors';
 // customParseFormat·utc 플러그인을 켠다.
 import '../../lib/kst';
@@ -25,31 +31,43 @@ const MAX_HINT = '이 값 이하(범위 포함)';
 
 export type RawInput = 'date' | 'text' | 'number';
 
-export interface RawFieldDef {
+/** 파일 종류별 검색 본문(생성 요청 타입) */
+interface RawSearchRequests {
+  master: RawBinSearchRequest;
+  measurements: RawMeasurementSearchRequest;
+  collections: RawCollectionSearchRequest;
+}
+
+/** 파일 종류별 조건 필드 이름: 검색 본문에서 쪽·쪽 크기를 뺀 키. 입력란 이름이 서버 필드와 다르면 tsc가 잡는다. */
+export type RawConditionName<K extends RawKind = RawKind> = K extends RawKind
+  ? Exclude<keyof RawSearchRequests[K], 'page' | 'size'>
+  : never;
+
+export interface RawFieldDef<K extends RawKind = RawKind> {
   /** 서버 요청 필드 이름 */
-  name: string;
+  name: RawConditionName<K>;
   label: string;
   input: RawInput;
   hint: string;
   maxLength?: number;
 }
 
-interface RangeDef {
-  from: string;
-  to: string;
+interface RangeDef<K extends RawKind> {
+  from: RawConditionName<K>;
+  to: RawConditionName<K>;
 }
 
-export interface RawConditionsDef {
-  fields: readonly RawFieldDef[];
+export interface RawConditionsDef<K extends RawKind = RawKind> {
+  fields: readonly RawFieldDef<K>[];
   /** 날짜 기간(시작·종료 입력란) */
-  period: RangeDef;
+  period: RangeDef<K>;
   /** 수치 범위(최소·최대 입력란). 없으면 null */
-  numberRange: RangeDef | null;
+  numberRange: RangeDef<K> | null;
   /** 기간 설명(예: master는 업무 날짜가 없어 적재 시각으로 거른다) */
   periodNote: string;
 }
 
-export const RAW_CONDITIONS: Record<RawKind, RawConditionsDef> = {
+export const RAW_CONDITIONS: { [K in RawKind]: RawConditionsDef<K> } = {
   master: {
     fields: [
       { name: 'loaded_from', label: '적재일 시작', input: 'date', hint: FROM_HINT },
@@ -165,8 +183,84 @@ export function sameConditions(a: RawConditions, b: RawConditions): boolean {
 }
 
 /** 서버 오류 field에 맞는 입력란 이름. 없으면 null(조건 영역 위에 보인다) */
-export function rawFieldOf(kind: RawKind, field: string | undefined): string | null {
-  return RAW_CONDITIONS[kind].fields.find((item) => item.name === field)?.name ?? null;
+export function rawFieldOf(kind: RawKind, field: string | null | undefined): string | null {
+  const fields: readonly RawFieldDef[] = RAW_CONDITIONS[kind].fields;
+  return fields.find((item) => item.name === field)?.name ?? null;
+}
+
+/** 파일 종류별 검색 인자(그 종류의 생성 요청 타입으로 검사된다) */
+export type RawSearchArgs =
+  | { kind: 'master'; body: RawBinSearchRequest }
+  | { kind: 'measurements'; body: RawMeasurementSearchRequest }
+  | { kind: 'collections'; body: RawCollectionSearchRequest };
+
+/** 조건에서 그 종류의 필드 값을 꺼낸다. 이름은 그 종류의 요청 필드만 받는다. 비운 조건은 undefined(본문에 싣지 않는다). */
+function conditionReader<K extends RawKind>(conditions: RawConditions) {
+  return {
+    text(name: RawConditionName<K>): string | undefined {
+      const value = conditions[name];
+      return typeof value === 'string' ? value : undefined;
+    },
+    number(name: RawConditionName<K>): number | undefined {
+      const value = conditions[name];
+      return typeof value === 'number' ? value : undefined;
+    },
+  };
+}
+
+/** 적용한 조건·쪽·쪽 크기 → 그 파일 종류의 검색 본문 */
+export function rawSearchArgs(kind: RawKind, conditions: RawConditions, page: number, size: PageSize): RawSearchArgs {
+  switch (kind) {
+    case 'master': {
+      const read = conditionReader<'master'>(conditions);
+      return {
+        kind,
+        body: {
+          loaded_from: read.text('loaded_from'),
+          loaded_to: read.text('loaded_to'),
+          bin_id: read.text('bin_id'),
+          bin_name: read.text('bin_name'),
+          zone_id: read.text('zone_id'),
+          zone_name: read.text('zone_name'),
+          bin_type: read.text('bin_type'),
+          threshold_min: read.number('threshold_min'),
+          threshold_max: read.number('threshold_max'),
+          page,
+          size,
+        },
+      };
+    }
+    case 'measurements': {
+      const read = conditionReader<'measurements'>(conditions);
+      return {
+        kind,
+        body: {
+          measured_from: read.text('measured_from'),
+          measured_to: read.text('measured_to'),
+          measurement_id: read.text('measurement_id'),
+          bin_id: read.text('bin_id'),
+          fill_min: read.number('fill_min'),
+          fill_max: read.number('fill_max'),
+          page,
+          size,
+        },
+      };
+    }
+    case 'collections': {
+      const read = conditionReader<'collections'>(conditions);
+      return {
+        kind,
+        body: {
+          collected_from: read.text('collected_from'),
+          collected_to: read.text('collected_to'),
+          collection_id: read.text('collection_id'),
+          bin_id: read.text('bin_id'),
+          page,
+          size,
+        },
+      };
+    }
+  }
 }
 
 /** 한 파일 탭에 적용한 조회 상태(입력값·조건·쪽·쪽 크기). 화면을 떠나기 전까지 탭마다 유지한다(R-6). */

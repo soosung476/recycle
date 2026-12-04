@@ -199,11 +199,16 @@ export function validateSignup(input: SignupInput): FormValidation<SignupField, 
 
 export type ProfileField = keyof UpdateMyProfileRequest;
 export type ProfileInput = Record<ProfileField, string>;
+/**
+ * 화면이 보내는 내 정보 수정 본문. 서버 계약(UpdateMyProfileRequest)은 세 항목이 모두 선택·null 허용이지만,
+ * 화면은 세 항목을 늘 채워 보내고 null은 휴대전화 삭제에만 쓴다.
+ */
+export type ProfileUpdateBody = Required<UpdateMyProfileRequest> & { display_name: string; email: string };
 
 /** 내 정보 수정 입력 → 전송 본문(정규화 값). 휴대전화를 비우면 null(삭제)이다. */
 export function validateProfileUpdate(
   input: ProfileInput,
-): FormValidation<ProfileField, UpdateMyProfileRequest> {
+): FormValidation<ProfileField, ProfileUpdateBody> {
   const checks = {
     display_name: validateDisplayName(input.display_name),
     email: validateEmail(input.email),
