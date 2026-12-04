@@ -24,6 +24,12 @@ export const ADMIN_BINS_PATH = '/admin/bins';
  */
 export const ADMIN_MEMBERS_PATH = '/admin/members';
 export const ADMIN_MEMBER_NEW_PATH = '/admin/members/new';
+/**
+ * 권한·메뉴 관리(관리자, S6-2). 탭은 쿼리 `tab`(roles·delegations·history·menus)에 남긴다.
+ * 최고관리자는 이 메뉴가 꺼져 있어도 `?tab=menus`(메뉴 설정)로 열 수 있다(잠김 방지).
+ */
+export const ADMIN_PERMISSIONS_PATH = '/admin/permissions';
+export const PERMISSIONS_MENU_SETTINGS_URL = `${ADMIN_PERMISSIONS_PATH}?tab=menus`;
 /** 조치 요청 관리(관리자, S9 화면 예정) */
 export const ADMIN_REQUESTS_PATH = '/admin/requests';
 
@@ -49,7 +55,7 @@ export const ADMIN_MENU_PATHS = [
   '/admin/results',
   '/admin/raw-data',
   ADMIN_MEMBERS_PATH,
-  '/admin/permissions',
+  ADMIN_PERMISSIONS_PATH,
   ADMIN_PROFILE_PATH,
   ADMIN_PASSWORD_PATH,
 ] as const;

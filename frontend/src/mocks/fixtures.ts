@@ -2,16 +2,7 @@
  * MSW 목 픽스처. 계정 값은 개발·테스트 전용이며 실제 비밀값이 아니다.
  * 목 서버(db.ts)는 이 값을 복사해 메모리에서 바꾸므로 픽스처 객체 자체는 바뀌지 않는다.
  */
-import {
-  isAdminRole,
-  type AccountStatus,
-  type AdminRole,
-  type AuthUser,
-  type MenuAction,
-  type MenuNode,
-  type RegisteredVia,
-  type Role,
-} from '../api/types';
+import type { AccountStatus, AdminRole, AuthUser, MenuAction, MenuNode, RegisteredVia } from '../api/types';
 
 export interface MockAccountProfile {
   email: string;
@@ -268,6 +259,7 @@ const ADMIN_MEMBERS_ACTIONS: Record<AdminRole, MenuAction[]> = {
 
 /**
  * 관리자 영역 기본 메뉴(백엔드 시드와 같은 key·경로·순서). '내 계정' 하위는 고정 메뉴라 actions가 비어 있다.
+ * 목 서버의 내 메뉴는 권한 저장소(permissionsData.ts)에서 계산하고, 이 값은 테스트 기대값·재정의 재료로 쓴다.
  */
 export function adminMenusFor(role: AdminRole): MenuNode[] {
   return [
@@ -305,7 +297,3 @@ export const userMenus: MenuNode[] = [
     leaf('my_password', '비밀번호 변경', '/me/password', []),
   ]),
 ];
-
-export function defaultMenusFor(role: Role): MenuNode[] {
-  return isAdminRole(role) ? adminMenusFor(role) : userMenus;
-}

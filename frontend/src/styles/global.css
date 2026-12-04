@@ -1604,3 +1604,103 @@ th[aria-sort='descending'] .sort-button__icon {
   min-width: 200px;
 }
 
+/* 권한·메뉴 관리(S6-2) */
+.page--permissions .tab-panel {
+  gap: 16px;
+}
+
+.role-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.role-picker legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.role-picker__option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+
+.role-picker__option input,
+.permission-table input[type='checkbox'],
+.menu-settings input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+}
+
+.permission-table input[type='checkbox']:disabled,
+.menu-settings input[type='checkbox']:disabled {
+  cursor: not-allowed;
+}
+
+.permission-table td {
+  text-align: center;
+}
+
+.permission-table__group th {
+  background: var(--color-normal-bg);
+}
+
+.permission-table__menu {
+  padding-left: 24px;
+}
+
+.permission-table__none {
+  color: var(--color-muted);
+}
+
+.menu-settings__menu {
+  display: grid;
+  gap: 2px;
+}
+
+.menu-settings__child .menu-settings__menu {
+  padding-left: 28px;
+}
+
+.menu-settings__key {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--color-muted);
+}
+
+.menu-settings__input {
+  min-height: 40px;
+  width: 14rem;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.menu-settings__input--order {
+  width: 6rem;
+}
+
+.menu-settings__input[aria-invalid='true'] {
+  border-color: var(--color-warning);
+}
+
+.menu-settings-tab {
+  display: grid;
+  gap: 16px;
+}
+
+.delegation-table td,
+.permission-history-table td {
+  white-space: normal;
+}
+

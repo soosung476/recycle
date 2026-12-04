@@ -569,6 +569,188 @@ export interface AssignZonesRequest {
   zone_ids: string[];
 }
 
+/* ───────────── 권한·메뉴 관리(S6-2) ─────────────
+ * `/api/v1/admin/permissions/*`(권한·메뉴 관리 메뉴 admin_permissions의 read·update)와
+ * `/api/v1/admin/menus*`(최고관리자만, 메뉴 권한과 무관). 이름·모양은 백엔드 `app/permissions/schemas.py`와 같다.
+ */
+
+/** 위임·이력의 범위: 메뉴 접근(`access`) 또는 기능 하나 */
+export type Scope = 'access' | MenuAction;
+
+/** 메뉴 영역. 관리자 영역은 관리자 3역할, 사용자 영역은 user만 쓴다. */
+export type MenuArea = 'user' | 'admin';
+
+export interface RoleSummary {
+  role: Role;
+  name: string;
+  /** 요청자가 이 역할의 권한을 바꿀 수 있는지(낮은 역할이고, 최고관리자이거나 이 역할 대상의 유효한 위임이 있음) */
+  manageable: boolean;
+}
+
+/** GET /api/v1/admin/permissions/roles: 역할 4개(상위 역할부터) */
+export interface RoleListResponse {
+  roles: RoleSummary[];
+}
+
+export interface PermissionCell {
+  granted: boolean;
+  /** 요청자가 이 칸을 바꿀 수 있는지. 요청자의 admin_permissions update 실행권은 보지 않는다. */
+  editable: boolean;
+}
+
+export interface ActionCell extends PermissionCell {
+  action: MenuAction;
+}
+
+/** 대상 역할의 메뉴 한 칸. 상위 메뉴는 access null·actions 빈 배열이다. 고정 메뉴는 늘 접근(바꿀 수 없음). */
+export interface RoleMenuPermission {
+  key: string;
+  name: string;
+  path: string | null;
+  is_active: boolean;
+  is_fixed: boolean;
+  access: PermissionCell | null;
+  /** 메뉴의 사용 가능한 기능마다 한 칸 */
+  actions: ActionCell[];
+  children: RoleMenuPermission[];
+}
+
+/** GET /api/v1/admin/permissions/roles/{role} */
+export interface RolePermissionsResponse {
+  role: Role;
+  name: string;
+  /** 이 역할이 쓰는 메뉴 영역(이 영역의 메뉴만 온다) */
+  area: MenuArea;
+  manageable: boolean;
+  menus: RoleMenuPermission[];
+}
+
+/** PUT .../roles/{role}/menus/{menu_key}/access, .../actions/{action} 본문 */
+export interface GrantRequest {
+  /** true 부여, false 회수 */
+  granted: boolean;
+}
+
+export interface PermissionChangeResponse {
+  role: Role;
+  menu_key: string;
+  scope: Scope;
+  /** 바뀐 뒤(또는 그대로인) 값 */
+  granted: boolean;
+  /** 실제로 바뀌었는지(같은 값이면 false, 이력 없음) */
+  changed: boolean;
+}
+
+export interface AdminMenuNode {
+  key: string;
+  name: string;
+  path: string | null;
+  area: MenuArea;
+  sort_order: number;
+  is_active: boolean;
+  is_fixed: boolean;
+  available_actions: MenuAction[];
+  children: AdminMenuNode[];
+}
+
+/** GET /api/v1/admin/menus: 사용자 영역 다음 관리자 영역, 각각 정렬 순서 */
+export interface AdminMenuTree {
+  menus: AdminMenuNode[];
+}
+
+/** PATCH /api/v1/admin/menus/{menu_key}. 보낸 항목만 바꾼다(null은 400). */
+export interface UpdateMenuRequest {
+  /** 앞뒤 공백 제거 후 1~50자 */
+  name?: string;
+  /** 0 이상 */
+  sort_order?: number;
+  /** 고정 메뉴는 false 불가(MENU_FIXED) */
+  is_active?: boolean;
+}
+
+export interface DelegationItem {
+  id: string;
+  /** 위임받는 역할 */
+  grantee_role: Role;
+  /** 관리 대상 하위 역할 */
+  target_role: Role;
+  menu_key: string;
+  menu_name: string;
+  scope: Scope;
+  is_active: boolean;
+  /** 마지막 변경자 아이디(시드는 null) */
+  changed_by_login_id: string | null;
+  changed_by_display_name: string | null;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  changed_at: string;
+}
+
+/** POST /api/v1/admin/permissions/delegations/search 본문. null이면 조건 없음 */
+export interface DelegationSearchRequest {
+  grantee_role: Role | null;
+  target_role: Role | null;
+  menu_key: string | null;
+  is_active: boolean | null;
+  page: number;
+  size: number;
+}
+
+/** POST /api/v1/admin/permissions/delegations → 201 DelegationItem */
+export interface CreateDelegationRequest {
+  /** 요청자보다 낮고 user가 아님 */
+  grantee_role: Role;
+  /** 위임받는 역할보다 낮음 */
+  target_role: Role;
+  menu_key: string;
+  scope: Scope;
+}
+
+/** PATCH /api/v1/admin/permissions/delegations/{id} */
+export interface UpdateDelegationRequest {
+  is_active: boolean;
+}
+
+/** 권한 이력 종류: 권한 부여·회수 / 메뉴 설정 변경 / 위임 변경 */
+export type PermissionHistoryKind = 'permission' | 'menu' | 'delegation';
+
+export type PermissionHistoryValue = string | number | boolean | null;
+
+export interface PermissionHistoryItem {
+  id: string;
+  kind: PermissionHistoryKind;
+  /** 권한: 권한이 바뀐 역할, 위임: 위임받는 역할, 메뉴 설정: null */
+  role: Role | null;
+  /** 위임 변경의 관리 대상 역할(그 밖에는 null) */
+  target_role: Role | null;
+  menu_key: string | null;
+  menu_name: string | null;
+  /** 메뉴 설정 변경은 null */
+  scope: Scope | null;
+  /** 권한: 부여 true·회수 false, 위임: 유효 true·무효 false, 메뉴 설정: null */
+  granted: boolean | null;
+  /** 바뀐 항목의 변경 전 값(위임 생성은 null) */
+  before: Record<string, PermissionHistoryValue> | null;
+  /** 바뀐 항목의 변경 후 값 */
+  after: Record<string, PermissionHistoryValue> | null;
+  changed_by_login_id: string | null;
+  changed_by_display_name: string | null;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  changed_at: string;
+}
+
+/** POST /api/v1/admin/permissions/history/search 본문(최신순). 기간은 changed_from <= 시각 < changed_to */
+export interface HistorySearchRequest {
+  role: Role | null;
+  menu_key: string | null;
+  kind: PermissionHistoryKind | null;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  changed_from: string | null;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  changed_to: string | null;
+  page: number;
+  size: number;
+}
+
 /** 서버 오류 본문 */
 export interface ApiErrorBody {
   code: string;

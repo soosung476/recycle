@@ -77,5 +77,28 @@ export const ADMIN_MEMBER_PATHS = {
   zones: (memberId: string) => `${adminMemberPath(memberId)}/zones`,
 } as const;
 
+const rolePermissionPath = (role: string) =>
+  `/api/v1/admin/permissions/roles/${encodeURIComponent(role)}`;
+
+/** 권한·메뉴 관리 API(S6-2, 권한·메뉴 관리 메뉴 admin_permissions). 경로 조각은 인코딩한다. */
+export const ADMIN_PERMISSION_PATHS = {
+  roles: '/api/v1/admin/permissions/roles',
+  role: rolePermissionPath,
+  access: (role: string, menuKey: string) =>
+    `${rolePermissionPath(role)}/menus/${encodeURIComponent(menuKey)}/access`,
+  action: (role: string, menuKey: string, action: string) =>
+    `${rolePermissionPath(role)}/menus/${encodeURIComponent(menuKey)}/actions/${encodeURIComponent(action)}`,
+  delegationsSearch: '/api/v1/admin/permissions/delegations/search',
+  delegations: '/api/v1/admin/permissions/delegations',
+  delegation: (id: string) => `/api/v1/admin/permissions/delegations/${encodeURIComponent(id)}`,
+  historySearch: '/api/v1/admin/permissions/history/search',
+} as const;
+
+/** 메뉴 설정 API(S6-2, 최고관리자만. 메뉴 권한이 아니라 역할로만 막는다) */
+export const ADMIN_MENU_SETTINGS_PATHS = {
+  tree: '/api/v1/admin/menus',
+  menu: (menuKey: string) => `/api/v1/admin/menus/${encodeURIComponent(menuKey)}`,
+} as const;
+
 /** 구역 목록(관리자 3역할, 메뉴 권한 불필요) */
 export const ADMIN_ZONES_PATH = '/api/v1/admin/zones';

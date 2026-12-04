@@ -5,6 +5,8 @@ import { http, HttpResponse } from 'msw';
 import {
   ACCOUNT_PATHS,
   ADMIN_MEMBER_PATHS,
+  ADMIN_MENU_SETTINGS_PATHS,
+  ADMIN_PERMISSION_PATHS,
   ADMIN_ZONES_PATH,
   API_BASE_URL,
   AUTH_PATHS,
@@ -57,6 +59,17 @@ import {
   searchMembers,
   updateMember,
 } from './membersMock';
+import {
+  changePermission,
+  createDelegation,
+  listRoles,
+  menuTree,
+  rolePermissions,
+  searchDelegations,
+  searchHistory,
+  updateDelegation,
+  updateMenu,
+} from './permissionsMock';
 
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
@@ -361,6 +374,131 @@ const memberHandlers = [
   }),
 ];
 
+/** 권한·메뉴 관리 메뉴 경로. 이 메뉴의 read·update 실행권으로 `/admin/permissions/*` 접근을 판정한다. */
+const ADMIN_PERMISSIONS_MENU_PATH = '/admin/permissions';
+
+export type PermissionCallName =
+  | 'roles'
+  | 'role'
+  | 'access'
+  | 'action'
+  | 'delegations:search'
+  | 'delegations:create'
+  | 'delegations:update'
+  | 'history';
+
+/** 권한·메뉴 관리 호출 기록 키: `admin-permissions:<name>`(예: `admin-permissions:action`) */
+export function permissionsCallKey(name: PermissionCallName): string {
+  return `admin-permissions:${name}`;
+}
+
+/** 메뉴 설정 호출 기록 키: `admin-menus:tree`, `admin-menus:update` */
+export function menuSettingsCallKey(name: 'tree' | 'update'): string {
+  return `admin-menus:${name}`;
+}
+
+/** 권한·메뉴 관리 API: 관리자 역할 + 권한·메뉴 관리 메뉴의 read·update 실행권 */
+function permissionsAccount(action: 'read' | 'update'): MockAccount | Response {
+  const account = adminAccount();
+  if (account instanceof Response) return account;
+  const menu = findMenuByPath(mockDb.menusFor(account.user.role), ADMIN_PERMISSIONS_MENU_PATH);
+  return menu?.actions.includes(action) ? account : forbidden();
+}
+
+/** 메뉴 설정 API: 최고관리자만(메뉴 권한과 무관해서 메뉴를 꺼도 다시 켤 수 있다) */
+function superAdminAccount(): MockAccount | Response {
+  const account = adminAccount();
+  if (account instanceof Response) return account;
+  return account.user.role === 'super_admin' ? account : forbidden();
+}
+
+function paramOf(params: Record<string, string | readonly string[] | undefined>, key: string): string {
+  const value = params[key];
+  return typeof value === 'string' ? value : '';
+}
+
+const ROLE_PERMISSION_PATH = '/api/v1/admin/permissions/roles/:role';
+
+/** 권한·메뉴 관리(S6-2) */
+const permissionHandlers = [
+  http.get(apiUrl(ADMIN_PERMISSION_PATHS.roles), () => {
+    mockDb.recordCall(permissionsCallKey('roles'));
+    const account = permissionsAccount('read');
+    if (account instanceof Response) return account;
+    return HttpResponse.json(listRoles(account));
+  }),
+  http.get(apiUrl(ROLE_PERMISSION_PATH), ({ params }) => {
+    mockDb.recordCall(permissionsCallKey('role'));
+    const account = permissionsAccount('read');
+    if (account instanceof Response) return account;
+    return outcomeResponse(rolePermissions(account, paramOf(params, 'role')));
+  }),
+  http.put(apiUrl(`${ROLE_PERMISSION_PATH}/menus/:menuKey/access`), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(permissionsCallKey('access'), body);
+    const account = permissionsAccount('update');
+    if (account instanceof Response) return account;
+    return outcomeResponse(
+      changePermission(account, paramOf(params, 'role'), paramOf(params, 'menuKey'), 'access', body),
+    );
+  }),
+  http.put(apiUrl(`${ROLE_PERMISSION_PATH}/menus/:menuKey/actions/:action`), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(permissionsCallKey('action'), body);
+    const account = permissionsAccount('update');
+    if (account instanceof Response) return account;
+    const action = paramOf(params, 'action');
+    // 'access'는 기능이 아니므로 경로 검사에서 거른다(백엔드 Action 열거형).
+    if (action === 'access') {
+      return errorResponse(400, { code: 'VALIDATION_ERROR', message: '올바른 값을 입력하세요.', field: 'action' });
+    }
+    return outcomeResponse(
+      changePermission(account, paramOf(params, 'role'), paramOf(params, 'menuKey'), action, body),
+    );
+  }),
+  http.post(apiUrl(ADMIN_PERMISSION_PATHS.delegationsSearch), async ({ request }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(permissionsCallKey('delegations:search'), body);
+    const account = permissionsAccount('read');
+    if (account instanceof Response) return account;
+    return outcomeResponse(searchDelegations(body));
+  }),
+  http.post(apiUrl(ADMIN_PERMISSION_PATHS.delegations), async ({ request }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(permissionsCallKey('delegations:create'), body);
+    const account = permissionsAccount('update');
+    if (account instanceof Response) return account;
+    return outcomeResponse(createDelegation(account, body), 201);
+  }),
+  http.patch(apiUrl('/api/v1/admin/permissions/delegations/:delegationId'), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(permissionsCallKey('delegations:update'), body);
+    const account = permissionsAccount('update');
+    if (account instanceof Response) return account;
+    return outcomeResponse(updateDelegation(account, paramOf(params, 'delegationId'), body));
+  }),
+  http.post(apiUrl(ADMIN_PERMISSION_PATHS.historySearch), async ({ request }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(permissionsCallKey('history'), body);
+    const account = permissionsAccount('read');
+    if (account instanceof Response) return account;
+    return outcomeResponse(searchHistory(body));
+  }),
+  http.get(apiUrl(ADMIN_MENU_SETTINGS_PATHS.tree), () => {
+    mockDb.recordCall(menuSettingsCallKey('tree'));
+    const account = superAdminAccount();
+    if (account instanceof Response) return account;
+    return HttpResponse.json(menuTree());
+  }),
+  http.patch(apiUrl('/api/v1/admin/menus/:menuKey'), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(menuSettingsCallKey('update'), body);
+    const account = superAdminAccount();
+    if (account instanceof Response) return account;
+    return outcomeResponse(updateMenu(account, paramOf(params, 'menuKey'), body));
+  }),
+];
+
 export const handlers = [
   loginHandler(AUTH_PATHS.login, 'login', (role) => role === 'user'),
   loginHandler(AUTH_PATHS.adminLogin, 'admin-login', (role) => isAdminRole(role)),
@@ -390,6 +528,8 @@ export const handlers = [
     mockDb.recordCall('permissions');
     const session = mockDb.currentSession();
     if (!session) return unauthorized();
+    // 임시 비밀번호 변경이 필요한 계정은 빈 목록이다(백엔드 my_menus).
+    if (session.user.must_change_password) return HttpResponse.json({ menus: [] });
     return HttpResponse.json({ menus: mockDb.menusFor(session.user.role) });
   }),
 
@@ -517,4 +657,5 @@ export const handlers = [
   ...binsHandlers('admin'),
   inspectionRequestHandler,
   ...memberHandlers,
+  ...permissionHandlers,
 ];

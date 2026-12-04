@@ -9,6 +9,7 @@ import {
   MemberDetailScreen,
   MemberListScreen,
 } from '../features/members/MembersScreens';
+import { PermissionsRoute } from '../features/permissions/PermissionsScreens';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { UserHomePage } from '../pages/UserHomePage';
 import { AreaGuard, ChangeRequiredRoute, LoginRoute, MenuRoute, SignupRoute } from './guards';
@@ -21,6 +22,7 @@ import {
   ADMIN_MEMBERS_PATH,
   ADMIN_MENU_PATHS,
   ADMIN_PASSWORD_PATH,
+  ADMIN_PERMISSIONS_PATH,
   ADMIN_PROFILE_PATH,
   CHANGE_REQUIRED_PATH,
   SIGNUP_PATH,
@@ -46,6 +48,8 @@ const MENU_SCREENS: Partial<Record<string, ReactNode>> = {
 };
 
 function menuRoute(path: string): RouteObject {
+  // 권한·메뉴 관리는 최고관리자 잠김 방지(메뉴가 꺼져도 메뉴 설정 탭) 때문에 자체 판정을 쓴다(S6-2 R-3).
+  if (path === ADMIN_PERMISSIONS_PATH) return { path, element: <PermissionsRoute /> };
   return { path, element: <MenuRoute path={path}>{MENU_SCREENS[path]}</MenuRoute> };
 }
 

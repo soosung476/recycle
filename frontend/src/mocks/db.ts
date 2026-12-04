@@ -17,13 +17,13 @@ import type {
 import { formatKst } from '../lib/kst';
 import { stripLikeServer } from '../lib/strip';
 import {
-  defaultMenusFor,
   mockAccounts,
   mockZoneAssignmentSeeds,
   type MockAccount,
 } from './fixtures';
 import { mockInspectionSeeds, type MockInspectionRequest } from './inspectionData';
 import { mockHistorySeeds, type MockHistorySeed } from './memberHistoryData';
+import { mockPermissions } from './permissionsData';
 
 /** 액세스 토큰 수명(A4, 8시간) */
 export const MOCK_ACCESS_TTL_MS = 8 * 60 * 60 * 1000;
@@ -209,6 +209,7 @@ function createMockDb() {
       inspectionCount = mockInspectionSeeds.length;
       zoneAssignments = cloneZoneSeeds();
       resetHistory();
+      mockPermissions.reset();
     },
 
     /** 핸들러 호출 횟수와 요청 본문 기록(테스트 확인용) */
@@ -302,11 +303,15 @@ function createMockDb() {
       if (session) session.refreshExpiresAtMs = 0;
     },
 
+    /**
+     * 역할의 내 메뉴. 테스트 재정의(setMenus)가 없으면 권한 저장소(permissionsData.ts)에서 백엔드 `my_menus`와 같게
+     * 계산한다. 목의 권한 판정(회원 관리·수거함·권한 관리 등)도 이 값을 쓴다.
+     */
     menusFor(role: Role): MenuNode[] {
-      return menuOverrides.get(role) ?? defaultMenusFor(role);
+      return menuOverrides.get(role) ?? mockPermissions.myMenus(role);
     },
 
-    /** 권한 회수·메뉴 비활성 상황을 흉내 낸다. */
+    /** 권한 회수·메뉴 비활성 상황을 흉내 낸다(권한 저장소보다 우선한다). */
     setMenus(role: Role, menus: MenuNode[]): void {
       menuOverrides.set(role, menus);
     },
