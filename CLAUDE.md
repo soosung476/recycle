@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 이 프로젝트는 **애자일 2-트랙(일상 대화형 + 경량 `dev` 워크플로)**으로 운영한다.  
-프로젝트 기술 스택·테스트 명령·코딩 규약은 `.claude/PROJECT.md`에 있으며, 이 파일과 함께 참고한다.
+프로젝트 개요·검증 명령·공통 규칙은 `.claude/PROJECT.md`(색인)에 있고, 영역별 기술 스택·코딩 규약·팀 교훈은 `.claude/project/` 아래 문서로 나뉘어 있다.  
+작업을 시작할 때는 `.claude/PROJECT.md`만 읽고, 그 안의 '문서 지도'에서 **이번 작업에 해당하는 문서만** 골라 추가로 읽는다(전부 미리 읽지 않는다).
 
 ---
 
@@ -48,4 +49,4 @@
 - Track 2 실행 전에는 **깨끗한 작업 트리(미커밋 변경 없음) + 작업 전용 피처 브랜치**에서 시작하고, 실행 중에는 `pull`·`rebase`·`merge`를 피한다(무관한 변경이 섞이면 검수자가 "범위 밖 변경"으로 `FAIL` 처리할 수 있음). 이전 커밋과 합쳐 검수해야 할 때만 `base_ref`를 지정한다.
 - 하위 에이전트(`developer`·`reviewer`·`fixer`)는 프롬프트 규약상 읽기 전용 `git` 명령만 사용한다. 에이전트 정의의 `permissionMode`는 메인 세션이 `default`·`dontAsk`일 때만 적용되고, 메인 세션이 `acceptEdits`·`auto`·`bypassPermissions`이면 하위 에이전트도 그 모드로 실행된다(`reviewer`의 편집 도구는 `disallowedTools`로 빠져 있어 모드와 무관). 커밋·브랜치 전환·PR 생성은 메인 세션 또는 사용자가 직접 한다.
 - `git stash`(쓰기)·`git restore` 등 위험 `git` 명령은 `.claude/settings.json`에서 세션 전체에 차단되어 있다. 메인 세션에서 꼭 필요하면 사용자에게 `! git stash`처럼 직접 실행하도록 안내하고, 스테이징 해제는 `git reset -- <파일>`을 쓴다.
-- `.claude/PROJECT.md`는 팀이 PR로 관리한다(하위 에이전트가 임의로 덮어쓰지 않음).
+- `.claude/PROJECT.md`와 `.claude/project/`는 팀이 PR로 관리한다(하위 에이전트가 임의로 덮어쓰지 않음). 새 규약·교훈은 해당 영역 문서에 넣고, `PROJECT.md`에는 모든 작업에 필요한 것만 둔다.
