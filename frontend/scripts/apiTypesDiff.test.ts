@@ -1,6 +1,6 @@
 import openapiTS, { astToString, COMMENT_HEADER } from 'openapi-typescript';
 import { describe, expect, it } from 'vitest';
-import { compareGeneratedSchema, describeSchemaMismatch } from './apiTypesDiff.ts';
+import { checkInputs, compareGeneratedSchema, describeSchemaMismatch } from './apiTypesDiff.ts';
 
 /** 필드 하나짜리 작은 openapi 문서 */
 function documentWith(loginIdType: 'string' | 'integer'): string {
@@ -59,5 +59,36 @@ describe('compareGeneratedSchema', () => {
 
   it('같으면 안내문이 비어 있다', () => {
     expect(describeSchemaMismatch({ same: true }, 'x')).toBe('');
+  });
+});
+
+describe('checkInputs(api:check 입력 확인)', () => {
+  const paths = { openapiPath: 'openapi.json', schemaPath: 'src/api/generated/schema.ts' };
+
+  it('openapi.json이 없으면 npm run api:export를 먼저 실행하라는 안내와 함께 멈춘다', () => {
+    const result = checkInputs({ openapi: null, schema: 'export type A = 1;\n' }, paths);
+    expect(result).toEqual({
+      proceed: false,
+      message: 'openapi.json가 없거나 읽을 수 없습니다. frontend/에서 먼저 npm run api:export를 실행하세요.',
+    });
+  });
+
+  it('openapi.json이 JSON이 아니면(읽을 수 없음) 같은 안내로 멈춘다', () => {
+    const result = checkInputs({ openapi: '{"openapi": ', schema: 'x' }, paths);
+    expect(result.proceed).toBe(false);
+    if (!result.proceed) expect(result.message).toContain('npm run api:export');
+  });
+
+  it('openapi.json이 있고 schema.ts가 없으면 npm run api:types 안내로 멈춘다', () => {
+    const result = checkInputs({ openapi: documentWith('string'), schema: null }, paths);
+    expect(result).toEqual({
+      proceed: false,
+      message: 'src/api/generated/schema.ts가 없습니다. frontend/에서 npm run api:types를 실행하세요.',
+    });
+  });
+
+  it('둘 다 있으면 받은 schema.ts 내용으로 비교를 진행한다', () => {
+    const result = checkInputs({ openapi: documentWith('string'), schema: 'export type A = 1;\n' }, paths);
+    expect(result).toEqual({ proceed: true, committed: 'export type A = 1;\n' });
   });
 });

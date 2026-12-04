@@ -8,10 +8,11 @@ import { mockSuperAdmin } from '../../mocks/fixtures';
 import { apiUrl } from '../../mocks/handlers';
 import { server } from '../../mocks/server';
 import { probeApi, protectedProbeHandler } from '../../test/probeApi';
-import { bootstrapSession, logout } from './authThunks';
+import { bootstrapSession, login, logout } from './authThunks';
 import {
   computeRefreshDelay,
   MIN_REFRESH_DELAY_MS,
+  MIN_RESCHEDULE_AFTER_REFRESH_MS,
   REFRESH_LEAD_MS,
   REFRESH_RETRY_DELAY_MS,
   shouldRetryScheduledRefresh,
@@ -38,16 +39,35 @@ describe('computeRefreshDelay', () => {
   it('갱신 응답으로 받은 만료 시각이 로컬 기준 이미 지났거나 하한 안쪽이면 예약하지 않는다(시계 어긋남)', () => {
     expect(computeRefreshDelay('2026-12-03 09:00:00', now, { fromRefresh: true })).toBeNull();
     expect(computeRefreshDelay('2026-12-03 10:00:30', now, { fromRefresh: true })).toBeNull();
-    // 목표 시각(만료 1분 전)까지 하한보다 1ms 모자라면 예약하지 않고, 하한과 같으면 예약한다.
-    expect(
-      computeRefreshDelay('2026-12-03 10:01:10', now + 1, { fromRefresh: true }),
-    ).toBeNull();
-    expect(computeRefreshDelay('2026-12-03 10:01:10', now, { fromRefresh: true })).toBe(
-      MIN_REFRESH_DELAY_MS,
-    );
     // 정상 응답은 로그인·복원 값과 같게 만료 1분 전을 목표로 한다.
     expect(computeRefreshDelay('2026-12-03 18:00:00', now, { fromRefresh: true })).toBe(
       8 * HOUR - MINUTE,
+    );
+  });
+
+  it('갱신 응답으로 받은 만료 시각의 지연이 10분 미만이면 예약하지 않는다', () => {
+    expect(MIN_RESCHEDULE_AFTER_REFRESH_MS).toBe(10 * MINUTE);
+    // PC 시계가 서버보다 7시간 55분 앞섬: 서버 기준 +8시간이 로컬 기준 +5분 → 지연 약 4분
+    const skewedExpiry = formatKst(now - (7 * HOUR + 55 * MINUTE) + 8 * HOUR);
+    expect(skewedExpiry).toBe('2026-12-03 10:05:00');
+    expect(computeRefreshDelay(skewedExpiry, now, { fromRefresh: true })).toBeNull();
+    // family 만료가 5분 뒤라 액세스 만료도 5분 뒤인 갱신 응답
+    expect(computeRefreshDelay('2026-12-03 10:05:00', now, { fromRefresh: true })).toBeNull();
+    // 10초~10분 구간(이전 하한과 새 하한 사이)도 예약하지 않는다.
+    expect(computeRefreshDelay('2026-12-03 10:01:10', now, { fromRefresh: true })).toBeNull();
+    // 경계: 목표 시각(만료 1분 전)까지 10분보다 1ms 모자라면 null, 10분이면 예약한다.
+    expect(
+      computeRefreshDelay('2026-12-03 10:11:00', now + 1, { fromRefresh: true }),
+    ).toBeNull();
+    expect(computeRefreshDelay('2026-12-03 10:11:00', now, { fromRefresh: true })).toBe(
+      10 * MINUTE,
+    );
+  });
+
+  it('로그인·복원 값은 10분 미만이어도 예약하고, 이미 임박하면 10초 하한으로 한 번 갱신한다', () => {
+    expect(computeRefreshDelay('2026-12-03 10:05:00', now)).toBe(4 * MINUTE);
+    expect(computeRefreshDelay('2026-12-03 10:01:05', now, { fromRefresh: false })).toBe(
+      MIN_REFRESH_DELAY_MS,
     );
   });
 
@@ -257,6 +277,43 @@ describe('만료 직전 자동 갱신 예약(가짜 타이머)', () => {
     // 그 갱신 응답도 지나 있으므로 다시 예약하지 않는다.
     await vi.advanceTimersByTimeAsync(HOUR);
     expect(mockDb.callCount('refresh')).toBe(2);
+    expect(store.getState().auth.status).toBe('authenticated');
+  });
+
+  it('PC 시계가 서버보다 7시간 55분 앞서 갱신 응답의 만료가 로컬 기준 약 5분 뒤여도 로그인 뒤 1시간 동안 예약된 refresh는 최대 1번이다', async () => {
+    const SKEW_MS = 7 * HOUR + 55 * MINUTE;
+    // 서버 시각 = PC 시각 - 7시간 55분. 서버는 자기 시각 + 8시간을 만료로 주므로 PC 기준으로는 늘 5분 뒤다.
+    const serverExpiry = () => formatKst(Date.now() - SKEW_MS + MOCK_ACCESS_TTL_MS);
+    server.use(
+      http.post(apiUrl(AUTH_PATHS.adminLogin), async ({ request }) => {
+        mockDb.recordCall('admin-login');
+        const body = (await request.json()) as { login_id: string; password: string };
+        const account = mockDb.authenticate(body.login_id, body.password);
+        if (!account) {
+          return HttpResponse.json({ code: 'INVALID_CREDENTIALS', message: '실패' }, { status: 401 });
+        }
+        return HttpResponse.json({ ...mockDb.signIn(account), access_expires_at: serverExpiry() });
+      }),
+      http.post(apiUrl(AUTH_PATHS.refresh), () => {
+        mockDb.recordCall('refresh');
+        if (!mockDb.refresh()) {
+          return HttpResponse.json({ code: 'UNAUTHORIZED', message: '로그인이 필요합니다.' }, { status: 401 });
+        }
+        return HttpResponse.json({ access_expires_at: serverExpiry() });
+      }),
+    );
+    const store = makeStore();
+    const outcome = await store.dispatch(
+      login({ login_id: mockSuperAdmin.user.login_id, password: mockSuperAdmin.password }, 'admin'),
+    );
+    expect(outcome.ok).toBe(true);
+    expect(store.getState().auth.accessExpiresAt).toBe('2026-12-03 10:05:00');
+
+    await vi.advanceTimersByTimeAsync(HOUR);
+
+    // 로그인 값은 만료 1분 전(10:04:00)에 한 번 갱신하고, 그 응답(약 4분 뒤)은 10분 미만이라 다시 예약하지 않는다.
+    expect(mockDb.callCount('refresh')).toBeLessThanOrEqual(1);
+    expect(mockDb.callCount('refresh')).toBe(1);
     expect(store.getState().auth.status).toBe('authenticated');
   });
 

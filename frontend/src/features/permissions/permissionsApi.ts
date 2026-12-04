@@ -153,18 +153,34 @@ export const permissionsApi = permissionsQueryApi.injectEndpoints({
   }),
 });
 
-/** 메뉴 트리에서 한 메뉴의 이름·순서·활성을 저장 응답 값으로 바꾼다(하위 목록은 그대로). */
+/**
+ * 메뉴 트리에서 한 메뉴의 이름·순서·활성을 저장 응답 값으로 바꾼다(하위 목록은 그대로).
+ * 순서가 바뀌면 같은 부모의 형제를 다시 정렬해, 트리를 다시 받기 전에도 행이 새 자리에 보이게 한다.
+ */
 function applyMenuUpdate(menus: AdminMenuNode[], menuKey: string, saved: AdminMenuNode): boolean {
-  for (const menu of menus) {
-    if (menu.key === menuKey) {
-      menu.name = saved.name;
-      menu.sort_order = saved.sort_order;
-      menu.is_active = saved.is_active;
-      return true;
-    }
-    if (applyMenuUpdate(menu.children, menuKey, saved)) return true;
+  const menu = menus.find((item) => item.key === menuKey);
+  if (menu) {
+    const orderChanged = menu.sort_order !== saved.sort_order;
+    menu.name = saved.name;
+    menu.sort_order = saved.sort_order;
+    menu.is_active = saved.is_active;
+    if (orderChanged) sortSiblings(menus, menu.area);
+    return true;
   }
-  return false;
+  return menus.some((item) => applyMenuUpdate(item.children, menuKey, saved));
+}
+
+/**
+ * 형제 메뉴를 백엔드 메뉴 트리와 같은 기준으로 다시 놓는다: sort_order 오름차순, 같으면 지금 순서를 유지한다
+ * (백엔드의 2차 기준은 만든 순서(id)이고 응답에 id가 없으므로, 그 기준으로 받은 지금 순서를 안정 정렬로 지킨다).
+ * 최상위 목록은 사용자 영역 다음 관리자 영역이므로 같은 영역의 자리 안에서만 바꾼다(하위 목록은 모두 같은 영역).
+ */
+function sortSiblings(siblings: AdminMenuNode[], area: AdminMenuNode['area']): void {
+  const slots = siblings.flatMap((item, index) => (item.area === area ? [index] : []));
+  const sorted = slots.map((slot) => siblings[slot]).sort((a, b) => a.sort_order - b.sort_order);
+  slots.forEach((slot, index) => {
+    siblings[slot] = sorted[index];
+  });
 }
 
 export const {

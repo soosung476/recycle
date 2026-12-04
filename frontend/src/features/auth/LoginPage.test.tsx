@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { AUTH_PATHS } from '../../api/config';
@@ -7,6 +7,8 @@ import { mockDb } from '../../mocks/db';
 import { mockSuperAdmin, mockUser } from '../../mocks/fixtures';
 import { apiUrl } from '../../mocks/handlers';
 import { server } from '../../mocks/server';
+import { App } from '../../app/App';
+import { Provider } from 'react-redux';
 import { fieldErrorOf, renderApp, submitLogin, waitForPath } from '../../test/renderApp';
 import { VALIDATION_MESSAGES } from '../account/validation';
 import {
@@ -16,7 +18,12 @@ import {
   LOGIN_LOCK_NOTICE,
   MENU_LOAD_FAILED_MESSAGE,
 } from './LoginPage';
-import { LOGIN_NOTICE_MESSAGES, type LoginNotice } from './loginNotice';
+import {
+  LOGIN_NOTICE_MESSAGES,
+  loginNoticeFromState,
+  withoutLoginNotice,
+  type LoginNotice,
+} from './loginNotice';
 
 const AREAS = [
   { area: 'user', path: '/login', button: '로그인', apiPath: AUTH_PATHS.login, callKey: 'login' },
@@ -257,6 +264,49 @@ describe('(⑥) 라우터 state로 받은 안내', () => {
     renderApp({ pathname: '/login', state: { notice: 'toString' } });
     await screen.findByRole('heading', { name: '로그인' });
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
+
+describe('(⑥) 안내는 한 번만 보인다(history state에서 지움)', () => {
+  const expiredMessage = LOGIN_NOTICE_MESSAGES['session-expired'];
+
+  it('세션 만료 안내를 한 번 보인 뒤 현재 history 항목의 state에서 지우고, 뒤로 가기·다시 렌더링해도 다시 보이지 않는다', async () => {
+    const { router, store, unmount } = renderApp({
+      pathname: '/login',
+      state: { notice: 'session-expired' },
+    });
+
+    expect(await screen.findByText(expiredMessage)).toHaveAttribute('role', 'status');
+    await waitFor(() => expect(loginNoticeFromState(router.state.location.state)).toBeNull());
+    expect(router.state.location.pathname).toBe('/login');
+    // 지운 뒤에도 이번 화면의 안내는 그대로 보인다.
+    expect(screen.getByText(expiredMessage)).toBeInTheDocument();
+
+    // 다른 경로로 갔다가 뒤로 가기로 같은 /login 항목에 돌아온다.
+    await act(() => router.navigate('/signup'));
+    await screen.findByRole('heading', { name: '회원 가입' });
+    await act(() => router.navigate(-1));
+    await waitForPath(router, '/login');
+    await screen.findByRole('heading', { name: '로그인' });
+    expect(screen.queryByText(expiredMessage)).not.toBeInTheDocument();
+    expect(loginNoticeFromState(router.state.location.state)).toBeNull();
+
+    // 같은 항목을 다시 렌더링(새로 고침)해도 안내가 없다.
+    unmount();
+    render(
+      <Provider store={store}>
+        <App router={router} />
+      </Provider>,
+    );
+    await screen.findByRole('heading', { name: '로그인' });
+    expect(router.state.location.pathname).toBe('/login');
+    expect(screen.queryByText(expiredMessage)).not.toBeInTheDocument();
+  });
+
+  it('안내 외의 state 값은 그대로 두고 안내만 지운다', () => {
+    expect(withoutLoginNotice({ notice: 'session-expired' })).toBeNull();
+    expect(withoutLoginNotice({ notice: 'session-expired', other: 1 })).toEqual({ other: 1 });
+    expect(withoutLoginNotice(null)).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { MenuNode } from '../api/types';
 import { mockDb } from '../mocks/db';
 import { adminMenus, mockSuperAdmin, mockUser } from '../mocks/fixtures';
 import { renderApp, waitForPath } from '../test/renderApp';
@@ -82,6 +83,50 @@ describe('라우팅과 접근 제어', () => {
     expect(await screen.findByRole('region', { name: '조회 조건' }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: '조치 요청 관리' })).toBeInTheDocument();
     expect(screen.queryByText('준비 중인 화면입니다.')).not.toBeInTheDocument();
+  });
+
+  describe('화면이 아직 없는 메뉴 경로(백엔드 시드에 새로 생긴 메뉴)', () => {
+    const REPORTS_PATH = '/admin/reports';
+    const withReports: MenuNode[] = adminMenus.map((menu) =>
+      menu.key === 'admin_operations'
+        ? {
+            ...menu,
+            children: [
+              ...menu.children,
+              { key: 'admin_reports', name: '보고서 관리', path: REPORTS_PATH, children: [], actions: ['read'] },
+            ],
+          }
+        : menu,
+    );
+
+    it('권한 메뉴에 있으면 메뉴 이름의 준비 중 화면을 보여 준다', async () => {
+      mockDb.setMenus('super_admin', withReports);
+      mockDb.signIn(mockSuperAdmin);
+      const { router } = renderApp(REPORTS_PATH);
+
+      expect(await screen.findByText('준비 중인 화면입니다.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: '보고서 관리' })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(REPORTS_PATH);
+      const nav = screen.getByRole('navigation', { name: '주 메뉴' });
+      expect(within(nav).getByRole('link', { name: '보고서 관리' })).toHaveAttribute('href', REPORTS_PATH);
+      expect(screen.queryByRole('heading', { name: '페이지를 찾을 수 없습니다' })).not.toBeInTheDocument();
+    });
+
+    it('권한 메뉴에 없으면 404 화면이다', async () => {
+      mockDb.signIn(mockSuperAdmin);
+      renderApp(REPORTS_PATH);
+
+      expect(await screen.findByRole('heading', { name: '페이지를 찾을 수 없습니다' })).toBeInTheDocument();
+      expect(screen.queryByText('준비 중인 화면입니다.')).not.toBeInTheDocument();
+    });
+
+    it('user 역할이 열면 권한 없음(403) 화면이다', async () => {
+      mockDb.signIn(mockUser);
+      renderApp(REPORTS_PATH);
+
+      expect(await screen.findByRole('heading', { name: '권한 없음' })).toBeInTheDocument();
+      expect(screen.queryByText('준비 중인 화면입니다.')).not.toBeInTheDocument();
+    });
   });
 
   describe('(e) 정의되지 않은 경로는 404 화면을 보여 준다', () => {

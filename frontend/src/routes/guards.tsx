@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Navigate, Outlet } from 'react-router';
+import { Navigate, Outlet, useLocation } from 'react-router';
 import { isAdminRole, type MenuAction } from '../api/types';
 import { useAppSelector } from '../app/hooks';
 import { AppLayout } from '../components/layout/AppLayout';
@@ -16,6 +16,7 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { loginNoticeForSessionEnd, loginRouteState } from '../features/auth/loginNotice';
 import { ComingSoonPage } from '../pages/ComingSoonPage';
 import { ForbiddenPage } from '../pages/ForbiddenPage';
+import { NotFoundPage } from '../pages/NotFoundPage';
 import {
   ADMIN_HOME_PATH,
   CHANGE_REQUIRED_PATH,
@@ -89,6 +90,17 @@ export function MenuRoute({
   const menu = findMenuByPath(menus, path);
   if (!menu || (action !== undefined && !menu.actions.includes(action))) return <ForbiddenPage />;
   return children ?? <ComingSoonPage title={menu.name} />;
+}
+
+/**
+ * 화면 라우트가 없는 관리자 경로. 권한 메뉴에 그 경로가 있으면(백엔드 시드에 새로 생긴 메뉴 등) MenuRoute의
+ * '준비 중' 화면, 없으면 404다.
+ */
+export function UnlistedMenuRoute() {
+  const { pathname } = useLocation();
+  const menus = useAppSelector(selectMenus);
+  if (!findMenuByPath(menus, pathname)) return <NotFoundPage />;
+  return <MenuRoute path={pathname} />;
 }
 
 /** ⑥ 이미 로그인한 상태로 로그인 화면에 오면 첫 화면(임시 비밀번호면 변경 화면)으로 보낸다. */

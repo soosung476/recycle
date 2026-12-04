@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { isTransientError } from '../../api/errors';
 import type { ApiError, AuthSession } from '../../api/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
@@ -18,7 +18,7 @@ import { SIGNUP_PATH, type Area } from '../../routes/paths';
 import { normalizeLoginId, VALIDATION_MESSAGES } from '../account/validation';
 import { selectSessionEnd, sessionEndAcknowledged } from './authSlice';
 import { completeLogin, login } from './authThunks';
-import { LOGIN_NOTICE_MESSAGES, loginNoticeFromState } from './loginNotice';
+import { LOGIN_NOTICE_MESSAGES, loginNoticeFromState, withoutLoginNotice } from './loginNotice';
 
 /** 계정 존재·상태·영역을 드러내지 않는 공통 문구 */
 export const LOGIN_FAILED_MESSAGE = '아이디 또는 비밀번호가 올바르지 않습니다.';
@@ -43,7 +43,9 @@ function loginFailureMessage(error: ApiError): string {
 export function LoginPage({ area }: { area: Area }) {
   const dispatch = useAppDispatch();
   const location = useLocation();
-  const notice = loginNoticeFromState(location.state);
+  const navigate = useNavigate();
+  // 라우터 state로 넘어온 안내는 이 화면을 열 때 한 번만 꺼내 둔다(아래에서 history state를 지운다).
+  const [notice] = useState(() => loginNoticeFromState(location.state));
   const sessionEnd = useAppSelector(selectSessionEnd);
   const {
     bind,
@@ -62,10 +64,20 @@ export function LoginPage({ area }: { area: Area }) {
   const isAdmin = area === 'admin';
 
   // 세션 종료 안내는 라우트 가드가 이 화면으로 처음 보낼 때 한 번만 넘긴다. 이 화면에 왔으면 종료 정보를 비워
-  // 이후 보호 경로를 다시 열어 돌아와도 안내가 반복되지 않게 한다(이번 화면의 안내는 라우터 state로 유지된다).
+  // 이후 보호 경로를 다시 열어 돌아와도 안내가 반복되지 않게 한다(이번 화면의 안내는 위에서 꺼내 둔 값으로 유지된다).
   useEffect(() => {
     if (sessionEnd) dispatch(sessionEndAcknowledged());
   }, [dispatch, sessionEnd]);
+
+  // 꺼낸 안내는 history state에서 지워 새로 고침·뒤로/앞으로 가기로 이 기록에 다시 와도 보이지 않게 한다
+  // (회원 관리의 useMemberNotice와 같은 방식).
+  useEffect(() => {
+    if (loginNoticeFromState(location.state) === null) return;
+    void navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: withoutLoginNotice(location.state) },
+    );
+  }, [location, navigate]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

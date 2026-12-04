@@ -12,7 +12,12 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { compareGeneratedSchema, describeSchemaMismatch, OPENAPI_TS_FLAGS } from './apiTypesDiff.ts';
+import {
+  checkInputs,
+  compareGeneratedSchema,
+  describeSchemaMismatch,
+  OPENAPI_TS_FLAGS,
+} from './apiTypesDiff.ts';
 
 const frontendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const openapiPath = 'openapi.json';
@@ -36,6 +41,15 @@ function generate(): string {
   return result.stdout;
 }
 
+/** frontend/ 기준 상대 경로의 파일 내용. 없거나 읽을 수 없으면 null이다. */
+function readTextOrNull(path: string): string | null {
+  try {
+    return readFileSync(resolve(frontendDir, path), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 function main(mode: string | undefined): number {
   if (mode === 'write') {
     const output = resolve(frontendDir, schemaPath);
@@ -45,14 +59,15 @@ function main(mode: string | undefined): number {
     return 0;
   }
   if (mode === 'check') {
-    let committed: string;
-    try {
-      committed = readFileSync(resolve(frontendDir, schemaPath), 'utf8');
-    } catch {
-      console.error(`${schemaPath}가 없습니다. frontend/에서 npm run api:types를 실행하세요.`);
+    const inputs = checkInputs(
+      { openapi: readTextOrNull(openapiPath), schema: readTextOrNull(schemaPath) },
+      { openapiPath, schemaPath },
+    );
+    if (!inputs.proceed) {
+      console.error(inputs.message);
       return 1;
     }
-    const result = compareGeneratedSchema(committed, generate());
+    const result = compareGeneratedSchema(inputs.committed, generate());
     if (result.same) {
       console.info(`${schemaPath}가 ${openapiPath}에서 생성한 결과와 같습니다.`);
       return 0;

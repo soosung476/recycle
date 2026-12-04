@@ -113,8 +113,8 @@ function networkError(): ApiError {
 }
 
 /**
- * fetchBaseQuery 오류를 `{status, code, message, field?, row?, trace_id?}`로 정규화한다.
- * - 서버가 준 code·message·field·row·trace_id는 그대로 보존한다.
+ * fetchBaseQuery 오류를 `{status, code, message, field?, row?, trace_id?, current?}`로 정규화한다.
+ * - 서버가 준 code·message·field·row·trace_id·current(409 충돌 응답의 현재 값)는 그대로 보존한다.
  * - 네트워크 실패는 NETWORK_ERROR, 본문 없는 5xx는 SERVER_ERROR로 구분한다.
  * 어떤 경우에도 빈 데이터나 0으로 바꾸지 않는다.
  */

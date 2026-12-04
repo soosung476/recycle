@@ -44,3 +44,45 @@ export function describeSchemaMismatch(result: SchemaCompareResult, schemaPath: 
     '  npm run api:types    # openapi.json → src/api/generated/schema.ts',
   ].join('\n');
 }
+
+/** `api:check`가 읽은 입력 파일 내용. 없거나 읽을 수 없으면 null이다. */
+export interface CheckInputFiles {
+  openapi: string | null;
+  schema: string | null;
+}
+
+export type CheckInputResult =
+  | { proceed: true; committed: string }
+  | { proceed: false; message: string };
+
+/**
+ * `api:check`의 입력 확인. openapi.json이 없거나 JSON으로 읽을 수 없으면 `npm run api:export` 안내,
+ * 생성 파일(schema.ts)이 없으면 `npm run api:types` 안내와 함께 멈춘다. 둘 다 있으면 비교를 진행한다.
+ */
+export function checkInputs(
+  files: CheckInputFiles,
+  paths: { openapiPath: string; schemaPath: string },
+): CheckInputResult {
+  if (files.openapi === null || !isJson(files.openapi)) {
+    return {
+      proceed: false,
+      message: `${paths.openapiPath}가 없거나 읽을 수 없습니다. frontend/에서 먼저 npm run api:export를 실행하세요.`,
+    };
+  }
+  if (files.schema === null) {
+    return {
+      proceed: false,
+      message: `${paths.schemaPath}가 없습니다. frontend/에서 npm run api:types를 실행하세요.`,
+    };
+  }
+  return { proceed: true, committed: files.schema };
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

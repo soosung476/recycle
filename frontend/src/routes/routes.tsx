@@ -15,7 +15,14 @@ import { RequestDetailScreen, RequestListScreen } from '../features/requests/Req
 import { ResultsScreen } from '../features/results/ResultsScreens';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { UserHomePage } from '../pages/UserHomePage';
-import { AreaGuard, ChangeRequiredRoute, LoginRoute, MenuRoute, SignupRoute } from './guards';
+import {
+  AreaGuard,
+  ChangeRequiredRoute,
+  LoginRoute,
+  MenuRoute,
+  SignupRoute,
+  UnlistedMenuRoute,
+} from './guards';
 import {
   ADMIN_BINS_PATH,
   ADMIN_DASHBOARD_PATH,
@@ -126,7 +133,8 @@ export const appRoutes: RouteObject[] = [
       binDetailRoute(ADMIN_BINS_PATH, 'admin'),
       ...memberRoutes,
       requestDetailRoute,
-      { path: '*', element: <NotFoundPage /> },
+      // 화면 라우트가 없는 경로: 권한 메뉴에 있으면 '준비 중', 없으면 404
+      { path: '*', element: <UnlistedMenuRoute /> },
     ],
   },
   {

@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { lazy, Suspense, useState, type ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DelayedSpinner, SPINNER_DELAY_MS } from './DelayedSpinner';
+import { DelayedSpinner, HAND_OFF_WINDOW_MS, SPINNER_DELAY_MS } from './DelayedSpinner';
 import { ErrorNotice } from './ErrorNotice';
 import { ScreenLoading } from './ScreenLoading';
 import { Spinner } from './Spinner';
@@ -166,5 +166,77 @@ describe('DelayedSpinner와 지연 로딩 대체 화면(가짜 타이머)', () =
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     act(() => vi.advanceTimersByTime(1));
     expect(screen.getByRole('status')).toHaveTextContent('나중 스피너');
+  });
+
+  /** 넘겨주는 스피너와, 버튼으로 나중에 마운트하는 일반 스피너들 */
+  function HandOffHost() {
+    const [handOffShown, setHandOffShown] = useState(true);
+    const [first, setFirst] = useState(false);
+    const [later, setLater] = useState(false);
+    return (
+      <>
+        {handOffShown && <DelayedSpinner label="넘겨주는 스피너" handOff />}
+        {first && <DelayedSpinner label="첫 스피너" />}
+        {later && <DelayedSpinner label="나중 스피너" />}
+        <button type="button" onClick={() => setHandOffShown(false)}>
+          넘겨주는 스피너 닫기
+        </button>
+        <button type="button" onClick={() => setFirst(true)}>
+          첫 스피너 보이기
+        </button>
+        <button type="button" onClick={() => setLater(true)}>
+          나중 스피너 보이기
+        </button>
+      </>
+    );
+  }
+
+  function click(name: string) {
+    act(() => screen.getByRole('button', { name }).click());
+  }
+
+  /** 나중 스피너가 처음부터 300ms 지연을 다시 세는지 확인한다. */
+  function expectLaterWaitsFullDelay() {
+    click('나중 스피너 보이기');
+    expect(screen.queryByText('나중 스피너')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(SPINNER_DELAY_MS - 1));
+    expect(screen.queryByText('나중 스피너')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByText('나중 스피너')).toBeInTheDocument();
+  }
+
+  it('이어 받은 시작 시각은 한 번 쓰면 지워져, 넘겨주는 스피너가 남아 있어도 나중에 무관하게 마운트된 스피너는 지연을 다시 센다', () => {
+    render(<HandOffHost />);
+    act(() => vi.advanceTimersByTime(SPINNER_DELAY_MS));
+    expect(screen.getByText('넘겨주는 스피너')).toBeInTheDocument();
+
+    // 첫 스피너는 넘겨주는 스피너의 시작 시각을 이어 받아 곧바로 보인다.
+    click('첫 스피너 보이기');
+    expect(screen.getByText('첫 스피너')).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(5000));
+    expectLaterWaitsFullDelay();
+  });
+
+  it('넘겨주는 스피너가 언마운트된 직후 마운트된 스피너는 이어 받고, 그 뒤 마운트된 스피너는 이어 받지 않는다', () => {
+    render(<HandOffHost />);
+    act(() => vi.advanceTimersByTime(SPINNER_DELAY_MS));
+    click('넘겨주는 스피너 닫기');
+    expect(screen.queryByText('넘겨주는 스피너')).not.toBeInTheDocument();
+
+    click('첫 스피너 보이기');
+    expect(screen.getByText('첫 스피너')).toBeInTheDocument();
+
+    // 유효 시간 안이라도 이미 한 번 쓰였으므로 이어 받지 않는다.
+    expectLaterWaitsFullDelay();
+  });
+
+  it('넘겨주는 스피너가 사라진 뒤 유효 시간이 지나 마운트된 스피너는 이어 받지 않는다', () => {
+    render(<HandOffHost />);
+    act(() => vi.advanceTimersByTime(SPINNER_DELAY_MS));
+    click('넘겨주는 스피너 닫기');
+
+    act(() => vi.advanceTimersByTime(HAND_OFF_WINDOW_MS + 1));
+    expectLaterWaitsFullDelay();
   });
 });

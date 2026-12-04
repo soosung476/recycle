@@ -131,6 +131,60 @@ describe('메뉴 설정(AC-10)', () => {
     await settle();
   });
 
+  it('순서를 형제보다 앞으로 바꿔 저장하면 트리를 다시 받기 전에도 그 행이 형제들 사이 새 자리에 보인다', async () => {
+    let treeCalls = 0;
+    let releaseTree: () => void = () => {};
+    const treeHeld = new Promise<void>((resolve) => {
+      releaseTree = resolve;
+    });
+    // 첫 조회는 그대로 두고, 저장 뒤 다시 받는 트리 응답은 테스트가 풀 때까지 붙잡는다.
+    server.use(
+      http.get(apiUrl(ADMIN_MENU_SETTINGS_PATHS.tree), async () => {
+        treeCalls += 1;
+        if (treeCalls > 1) await treeHeld;
+        return undefined;
+      }),
+    );
+    try {
+      const { user, adminArea } = await openMenus();
+      const operations = ['admin_operations', 'admin_requests', 'admin_results', 'admin_raw_data'];
+      expect(rowNames(adminArea).slice(3, 7)).toEqual(operations);
+
+      // 별도 데이터 관리(순서 3)를 0으로 바꿔 형제(조치 요청 관리 1, 전처리 결과 관리 2)보다 앞에 둔다.
+      const order = within(adminArea).getByRole('textbox', { name: '별도 데이터 관리 순서' });
+      await user.clear(order);
+      await user.type(order, '0');
+      await user.click(within(adminArea).getByRole('button', { name: '별도 데이터 관리 저장' }));
+      await waitFor(() => expect(menuUpdateBodies()).toEqual([{ sort_order: 0 }]));
+      await waitFor(() => expect(treeCalls).toBeGreaterThan(1));
+
+      // 트리 응답이 아직 오지 않았어도 형제들 사이 새 자리(같은 부모의 첫 자리)에 보인다.
+      await waitFor(() =>
+        expect(rowNames(adminArea).slice(3, 7)).toEqual([
+          'admin_operations',
+          'admin_raw_data',
+          'admin_requests',
+          'admin_results',
+        ]),
+      );
+      expect(within(adminArea).getByRole('textbox', { name: '별도 데이터 관리 순서' })).toHaveValue('0');
+      // 다른 부모의 행은 움직이지 않는다.
+      expect(rowNames(adminArea).slice(0, 3)).toEqual(['admin_analysis', 'admin_dashboard', 'admin_bins']);
+      expect(rowNames(adminArea).slice(7)).toEqual([
+        'admin_system',
+        'admin_members',
+        'admin_permissions',
+        'admin_account',
+        'admin_my_profile',
+        'admin_my_password',
+      ]);
+      expect(treeCalls).toBe(2);
+    } finally {
+      releaseTree();
+    }
+    await settle();
+  });
+
   it('순서·활성은 바뀐 항목만 보내고, 하위 메뉴를 비활성으로 저장하면 사이드바에서 사라진다', async () => {
     const { user, adminArea } = await openMenus();
     expect(within(sidebar()).getByRole('link', { name: '별도 데이터 관리' })).toBeInTheDocument();
