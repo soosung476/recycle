@@ -5,6 +5,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.errors import ERROR_CATALOG, ErrorCode
+
 BASE = "/api/v1/admin/requests"
 PAGE = "Page_AdminInspectionRequestItem_"
 ITEM_FIELDS = {
@@ -148,6 +150,8 @@ def test_detail_schemas(openapi: dict[str, Any]) -> None:
         "created_at",
     }
     assert schemas["InspectionAction"]["enum"] == ["CREATE", "STATUS_CHANGE"]
+    # 프런트 타입 생성(F4)용 설명이 두 작업을 모두 설명한다
+    assert "STATUS_CHANGE" in history["properties"]["action"]["description"]
 
 
 # ---- 상태 변경(⑧-2) ----
@@ -204,6 +208,15 @@ def test_status_schemas(openapi: dict[str, Any]) -> None:
     conflict = schemas["InspectionRequestConflictResponse"]
     assert set(conflict["properties"]) == {"code", "message", "current"}
     assert set(conflict["required"]) == {"code", "message", "current"}
+    # 409 code는 두 값뿐이고, 둘 다 오류 코드표에 있다
+    assert conflict["properties"]["code"]["enum"] == [
+        "INSPECTION_VERSION_CONFLICT",
+        "INSPECTION_INVALID_TRANSITION",
+    ]
+    assert all(
+        ERROR_CATALOG[ErrorCode(code)].status == 409
+        for code in conflict["properties"]["code"]["enum"]
+    )
     assert conflict["properties"]["current"]["$ref"] == _ref("AdminInspectionRequestItem")["$ref"]
 
     # 다른 API의 공통 오류 본문은 그대로다(current 없음)

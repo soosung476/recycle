@@ -28,7 +28,6 @@ from app.inspections.admin_schemas import (
 from app.members.models import Member
 from app.permissions.catalog import Action, MenuKey
 from app.permissions.dependencies import require_permission
-from app.zones.service import get_zone_scope
 
 router = APIRouter(prefix="/requests", tags=["admin-requests"])
 
@@ -83,7 +82,7 @@ def read_request_list(
 def read_request_detail(
     request_id: RequestIdPath, member: CanRead, db: DbSession
 ) -> AdminInspectionRequestDetail:
-    return service.request_detail(db, get_zone_scope(db, member), request_id)
+    return service.request_detail(db, request_id)
 
 
 STATUS_CHANGE_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -123,7 +122,6 @@ def change_request_status(
 ) -> AdminInspectionRequestDetail:
     return service.change_status(
         db,
-        scope=get_zone_scope(db, member),
         request_id=request_id,
         actor_id=member.id,
         body=body,

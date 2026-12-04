@@ -17,6 +17,7 @@ counts는 탭·status·정렬·페이지를 뺀 조건(범위·zone_id·bin_type
 import math
 import uuid
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
@@ -46,6 +47,7 @@ from app.dashboard import repository as dashboard_repository
 from app.dashboard import service as dashboard_service
 from app.dashboard.schemas import DashboardHourlyPoint
 from app.inspections import service as inspections_service
+from app.raw_data.models import RawBin
 from app.results import repository as results_repository
 from app.results.models import ResultBinLatest
 from app.zones import scope as zone_scope
@@ -73,6 +75,30 @@ def excess_pct(fill_pct: Decimal | None, threshold_pct: Decimal) -> float | None
 
 def _float(value: Decimal | None) -> float | None:
     return None if value is None else float(value)
+
+
+def bin_info(raw_bin: RawBin) -> BinInfo:
+    """수거함 기준 정보(raw_bins 행)의 응답 값. 수거함 상세와 관리자 조치 요청 상세가 함께 쓴다."""
+    return BinInfo(
+        bin_id=raw_bin.bin_id,
+        bin_name=raw_bin.bin_name,
+        zone_id=raw_bin.zone_id,
+        zone_name=raw_bin.zone_name,
+        bin_type=raw_bin.bin_type,
+        threshold_pct=float(raw_bin.threshold_pct),
+    )
+
+
+def latest_state_fields(row: ResultBinLatest) -> dict[str, Any]:
+    """최신 상태 행의 `BinLatestState` 필드 값(미확인 수거함은 수치가 None). 수거함 상세와 관리자
+    조치 요청 상세가 함께 쓴다."""
+    return {
+        "fill_pct": _float(row.fill_pct),
+        "excess_pct": excess_pct(row.fill_pct, row.threshold_pct),
+        "is_over_threshold": row.is_over_threshold,
+        "measured_at": row.measured_at,
+        "last_collected_at": row.last_collected_at,
+    }
 
 
 def _tab_condition(request: BinListRequest) -> ColumnElement[bool]:
@@ -213,23 +239,8 @@ def detail(
     return BinDetailResponse(
         period_start=request.period_start,
         period_end=request.period_end,
-        bin=BinInfo(
-            bin_id=found.bin_id,
-            bin_name=found.bin_name,
-            zone_id=found.zone_id,
-            zone_name=found.zone_name,
-            bin_type=found.bin_type,
-            threshold_pct=float(found.threshold_pct),
-        ),
-        latest=None
-        if latest is None
-        else BinLatestState(
-            fill_pct=_float(latest.fill_pct),
-            excess_pct=excess_pct(latest.fill_pct, latest.threshold_pct),
-            is_over_threshold=latest.is_over_threshold,
-            measured_at=latest.measured_at,
-            last_collected_at=latest.last_collected_at,
-        ),
+        bin=bin_info(found),
+        latest=None if latest is None else BinLatestState(**latest_state_fields(latest)),
         files=dashboard_service.current_files(db, active) if active is not None else [],
         points=[
             DashboardHourlyPoint(

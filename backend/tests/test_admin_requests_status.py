@@ -11,9 +11,10 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.inspections import admin_service
 from app.inspections.models import InspectionRequest, InspectionRequestHistory
 from app.members.constants import RoleCode
 from app.results.router import upload_rate_limit_enabled
@@ -284,6 +285,41 @@ def test_processor_is_updated_on_every_change(
     ]
 
 
+def test_response_is_state_right_after_this_change(
+    client: TestClient,
+    db_session: Session,
+    root: Tokens,
+    request_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """응답 상세는 커밋 전 같은 트랜잭션에서 읽는다: 커밋 직후 다른 관리자가 또 바꿔도 응답은 이
+    변경 직후 상태다(검수 권고 ⑧-2 R1-3 회귀)."""
+    original = admin_service.retry_on_conflict
+
+    def then_another_admin_changes(db: Session, operation: Any, **kwargs: Any) -> Any:
+        outcome = original(db, operation, **kwargs)
+        db.execute(
+            update(InspectionRequest)
+            .where(InspectionRequest.id == uuid.UUID(request_id))
+            .values(version=InspectionRequest.version + 1, result_reason="다른 관리자")
+        )
+        db.commit()
+        return outcome
+
+    monkeypatch.setattr(admin_service, "retry_on_conflict", then_another_admin_changes)
+
+    body = ok(put_status(client, root, request_id, status="reviewing", version=1))
+
+    assert (body["status"], body["version"], body["result_reason"]) == ("reviewing", 2, None)
+    assert [entry["version"] for entry in body["history"]] == [1, 2]
+    assert (
+        db_session.scalar(
+            select(InspectionRequest.version).where(InspectionRequest.id == uuid.UUID(request_id))
+        )
+        == 3
+    )
+
+
 # ---- AC-2: 보류·허용되지 않는 전환 ----
 
 
@@ -476,6 +512,10 @@ _DONE = {"status": "done", "result": "collection_needed", "result_reason": "사�
         ({**_DONE, "version": "abc"}, "version"),
         ({**_DONE, "version": 1.5}, "version"),
         ({**_DONE, "version": None}, "version"),
+        # version은 JSON 정수만(엄격): 불리언·숫자 문자열·정수 값의 소수도 거부
+        ({**_DONE, "version": True}, "version"),
+        ({**_DONE, "version": "1"}, "version"),
+        ({**_DONE, "version": 1.0}, "version"),
         ({key: value for key, value in _DONE.items() if key != "result"}, "result"),
         ({**_DONE, "result": None}, "result"),
         ({**_DONE, "status": "on_hold", "result": None}, "result"),

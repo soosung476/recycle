@@ -498,7 +498,7 @@ def test_detail_history_is_oldest_first(
                 id=history_id,
                 request_id=request.id,
                 actor_member_id=root_member.id,
-                action="CREATE",
+                action="STATUS_CHANGE",
                 from_status="received",
                 to_status="reviewing",
                 result=None,

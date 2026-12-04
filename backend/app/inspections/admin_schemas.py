@@ -90,7 +90,9 @@ class AdminInspectionLatest(BinLatestState):
 class AdminInspectionHistoryItem(BaseModel):
     """요청 이력 1건(E4)."""
 
-    action: InspectionAction = Field(description="CREATE = 사용자 등록")
+    action: InspectionAction = Field(
+        description="CREATE = 사용자 등록, STATUS_CHANGE = 관리자 상태 변경"
+    )
     from_status: InspectionStatus | None = Field(description="이전 상태(등록은 null)")
     to_status: InspectionStatus
     result: InspectionResult | None
@@ -144,8 +146,9 @@ class AdminInspectionStatusChange(BaseModel):
     )
     version: int = Field(
         ge=1,
-        description="조회한 요청의 version(1 이상 정수). DB와 다르면 409 "
-        "`INSPECTION_VERSION_CONFLICT`",
+        strict=True,  # JSON 정수만(true·"1"·1.0은 400 field version)
+        description="조회한 요청의 version(1 이상 JSON 정수, 문자열·불리언·소수는 400). DB와 "
+        "다르면 409 `INSPECTION_VERSION_CONFLICT`",
     )
 
     @model_validator(mode="after")
@@ -173,6 +176,8 @@ class InspectionRequestConflictResponse(BaseModel):
     """상태 변경 409 본문(version 불일치·허용되지 않는 전환). `current`는 판정 시점 DB의 현재
     요청(목록 행 형태)이다."""
 
-    code: str = Field(examples=["INSPECTION_VERSION_CONFLICT"])
+    code: Literal["INSPECTION_VERSION_CONFLICT", "INSPECTION_INVALID_TRANSITION"] = Field(
+        examples=["INSPECTION_VERSION_CONFLICT"]
+    )
     message: str = Field(examples=["현재 상태에서 바꿀 수 없는 상태입니다."])
     current: AdminInspectionRequestItem = Field(description="판정 시점 DB의 현재 요청")
