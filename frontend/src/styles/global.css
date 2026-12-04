@@ -1832,3 +1832,39 @@ th[aria-sort='descending'] .sort-button__icon {
   margin-top: 16px;
 }
 
+/* ───── 조치 요청 관리(S9) ───── */
+.page--requests > .dashboard-card + .dashboard-card,
+.page--request-detail > .dashboard-card + .dashboard-card,
+.page--request-detail > .dashboard-card + .bin-detail-grid,
+.page--request-detail > .bin-detail-grid + .dashboard-card,
+.page--request-detail > .error-notice + .dashboard-card {
+  margin-top: 16px;
+}
+
+.page--request-detail {
+  max-width: 1080px;
+}
+
+.request-bin-grid {
+  margin-bottom: 0;
+}
+
+.request-sort-note {
+  margin: 0 0 8px;
+}
+
+.request-status-form {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+}
+
+.request-status-card > .form-alert,
+.request-status-card > .form-success {
+  margin-bottom: 12px;
+}
+
+.conflict-current {
+  font-weight: 700;
+}
+

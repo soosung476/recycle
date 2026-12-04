@@ -74,12 +74,14 @@ describe('라우팅과 접근 제어', () => {
     expect(within(nav).getByRole('link', { name: '회원 관리' })).toBeInTheDocument();
   });
 
-  it('권한 메뉴에 있는 경로는 메뉴 이름의 준비 중 화면을 보여 준다', async () => {
+  it('권한 메뉴에 있는 경로는 그 화면을 보여 준다(S9부터 조치 요청 관리도 준비 중 화면이 아니다)', async () => {
     mockDb.signIn(mockSuperAdmin);
     renderApp('/admin/requests');
 
-    expect(await screen.findByRole('heading', { name: '조치 요청 관리' })).toBeInTheDocument();
-    expect(screen.getByText('준비 중인 화면입니다.')).toBeInTheDocument();
+    // 지연 로딩 화면이므로 h1이 아니라 화면 고유 요소(조회 조건)를 기다린다.
+    expect(await screen.findByRole('region', { name: '조회 조건' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: '조치 요청 관리' })).toBeInTheDocument();
+    expect(screen.queryByText('준비 중인 화면입니다.')).not.toBeInTheDocument();
   });
 
   describe('(e) 정의되지 않은 경로는 404 화면을 보여 준다', () => {

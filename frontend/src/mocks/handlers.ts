@@ -8,6 +8,7 @@ import {
   ADMIN_MENU_SETTINGS_PATHS,
   ADMIN_PERMISSION_PATHS,
   ADMIN_RAW_DATA_PATHS,
+  ADMIN_REQUEST_PATHS,
   ADMIN_RESULT_PATHS,
   ADMIN_ZONES_PATH,
   API_BASE_URL,
@@ -24,7 +25,7 @@ import {
   type Role,
 } from '../api/types';
 import { formatKst } from '../lib/kst';
-import { ADMIN_RAW_DATA_PATH, findMenuByPath } from '../routes/paths';
+import { ADMIN_RAW_DATA_PATH, ADMIN_REQUESTS_PATH, findMenuByPath } from '../routes/paths';
 import {
   validatePasswordChange,
   validateProfileUpdate,
@@ -73,6 +74,12 @@ import {
   updateMenu,
 } from './permissionsMock';
 import { mockRawData, type MockRawOutcome } from './rawDataStore';
+import {
+  changeRequestStatusFor,
+  requestDetailFor,
+  requestListFor,
+  type MockRequestsOutcome,
+} from './requestsMock';
 import { mockResults, type MockResultsOutcome } from './resultsStore';
 
 export function apiUrl(path: string): string {
@@ -679,6 +686,53 @@ const rawDataHandlers = [
   rawSearchHandler(ADMIN_RAW_DATA_PATHS.collectionsSearch, 'collections', (body) => mockRawData.searchCollections(body)),
 ];
 
+export type RequestsCallName = 'list' | 'detail' | 'status';
+
+/** 조치 요청 관리 호출 기록 키: `admin-requests:<name>`(예: `admin-requests:list`). 목록·상태 변경은 요청 본문도 남긴다. */
+export function requestsCallKey(name: RequestsCallName): string {
+  return `admin-requests:${name}`;
+}
+
+/** 조치 요청 관리 API: 관리자 역할(user 403) + 조치 요청 관리 메뉴의 action 실행권(조회 read, 상태 변경 status) */
+function requestsAccount(action: 'read' | 'status'): MockAccount | Response {
+  const account = adminAccount();
+  if (account instanceof Response) return account;
+  const menu = findMenuByPath(mockDb.menusFor(account.user.role), ADMIN_REQUESTS_PATH);
+  return menu?.actions.includes(action) ? account : forbidden();
+}
+
+function requestsResponse<T extends object>(outcome: MockRequestsOutcome<T>) {
+  if (outcome.ok) return HttpResponse.json(outcome.data);
+  return HttpResponse.json(outcome.body, { status: outcome.status });
+}
+
+/** 요청 한 건의 경로 패턴(경로 매개변수 requestId). 화면 쪽 ADMIN_REQUEST_PATHS와 같은 경로다. */
+const REQUEST_PATH = '/api/v1/admin/requests/:requestId';
+
+/** 조치 요청 관리(S9): 목록·상세·상태 변경. 사용자 점검 요청(S4)과 같은 저장소를 쓴다. */
+const requestHandlers = [
+  http.post(apiUrl(ADMIN_REQUEST_PATHS.list), async ({ request }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(requestsCallKey('list'), body);
+    const account = requestsAccount('read');
+    if (account instanceof Response) return account;
+    return requestsResponse(requestListFor(body));
+  }),
+  http.get(apiUrl(REQUEST_PATH), ({ params }) => {
+    mockDb.recordCall(requestsCallKey('detail'));
+    const account = requestsAccount('read');
+    if (account instanceof Response) return account;
+    return requestsResponse(requestDetailFor(paramOf(params, 'requestId')));
+  }),
+  http.put(apiUrl(`${REQUEST_PATH}/status`), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(requestsCallKey('status'), body);
+    const account = requestsAccount('status');
+    if (account instanceof Response) return account;
+    return requestsResponse(changeRequestStatusFor(account.user.id, paramOf(params, 'requestId'), body));
+  }),
+];
+
 export const handlers = [
   loginHandler(AUTH_PATHS.login, 'login', (role) => role === 'user'),
   loginHandler(AUTH_PATHS.adminLogin, 'admin-login', (role) => isAdminRole(role)),
@@ -840,4 +894,5 @@ export const handlers = [
   ...permissionHandlers,
   ...resultHandlers,
   ...rawDataHandlers,
+  ...requestHandlers,
 ];

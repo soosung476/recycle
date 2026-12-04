@@ -125,5 +125,15 @@ export const ADMIN_RAW_DATA_PATHS = {
   collectionsSearch: '/api/v1/admin/raw-data/collections/search',
 } as const;
 
+const adminRequestPath = (requestId: string) =>
+  `/api/v1/admin/requests/${encodeURIComponent(requestId)}`;
+
+/** 조치 요청 관리 API(S9, 조치 요청 관리 메뉴 admin_requests: 조회 read, 상태 변경 status). 요청 ID는 인코딩한다. */
+export const ADMIN_REQUEST_PATHS = {
+  list: '/api/v1/admin/requests/list',
+  detail: adminRequestPath,
+  status: (requestId: string) => `${adminRequestPath(requestId)}/status`,
+} as const;
+
 /** 구역 목록(관리자 3역할, 메뉴 권한 불필요) */
 export const ADMIN_ZONES_PATH = '/api/v1/admin/zones';

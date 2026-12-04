@@ -1,5 +1,5 @@
 /**
- * 목 서버의 메모리 상태: 계정 목록·세션 하나·점검 요청(S4)·담당 구역·회원 이력(S5).
+ * 목 서버의 메모리 상태: 계정 목록·세션 하나·점검 요청과 그 이력(S4 사용자 등록·S9 관리자 상태 변경이 함께 쓴다)·담당 구역·회원 이력(S5).
  * 실제 서버의 HttpOnly 쿠키 대신 메모리에 세션을 둔다.
  * 가입·내 정보 수정·비밀번호 변경·관리자 회원 관리는 이 메모리 계정에 반영된다.
  * 브라우저 새로고침이나 테스트 사이(reset)에 픽스처 값으로 초기화된다.
@@ -7,6 +7,8 @@
 import type {
   AccountStatus,
   AuthSession,
+  InspectionRequestStatus,
+  InspectionResult,
   MenuNode,
   MyProfile,
   RegisteredVia,
@@ -21,7 +23,13 @@ import {
   mockZoneAssignmentSeeds,
   type MockAccount,
 } from './fixtures';
-import { mockInspectionSeeds, type MockInspectionRequest } from './inspectionData';
+import { mockBins } from './dashboardData';
+import {
+  mockInspectionHistorySeeds,
+  mockInspectionSeeds,
+  type MockInspectionHistorySeed,
+  type MockInspectionRequest,
+} from './inspectionData';
 import { mockHistorySeeds, type MockHistorySeed } from './memberHistoryData';
 import { mockPermissions } from './permissionsData';
 import { mockRawData } from './rawDataStore';
@@ -72,6 +80,22 @@ function cloneInspection(request: MockInspectionRequest): MockInspectionRequest 
   return { ...request };
 }
 
+/** 저장된 점검 요청 이력 한 건. seq는 같은 시각이면 먼저 남긴 것이 앞에 오도록 하는 순번이다. */
+export interface MockInspectionHistoryEntry extends MockInspectionHistorySeed {
+  seq: number;
+}
+
+function cloneInspectionHistory(): MockInspectionHistoryEntry[] {
+  return mockInspectionHistorySeeds.map((seed, index) => ({ ...seed, seq: index + 1 }));
+}
+
+/** 관리자 상태 변경 값(검사는 부르는 쪽이 한다) */
+export interface InspectionStatusUpdate {
+  status: InspectionRequestStatus;
+  result: InspectionResult | null;
+  result_reason: string | null;
+}
+
 /** 픽스처를 복사하고 선택 항목(최근 변경 시각·잠금·삭제)을 채운다. */
 function cloneAccount(account: MockAccount): MockAccount {
   return {
@@ -110,6 +134,7 @@ function createMockDb() {
   let createdCount = 0;
   let inspections: MockInspectionRequest[] = mockInspectionSeeds.map(cloneInspection);
   let inspectionCount = mockInspectionSeeds.length;
+  let inspectionHistory: MockInspectionHistoryEntry[] = cloneInspectionHistory();
   let zoneAssignments = cloneZoneSeeds();
   let history: MockHistoryEntry[] = [];
   let historyCount = 0;
@@ -209,6 +234,7 @@ function createMockDb() {
       createdCount = 0;
       inspections = mockInspectionSeeds.map(cloneInspection);
       inspectionCount = mockInspectionSeeds.length;
+      inspectionHistory = cloneInspectionHistory();
       zoneAssignments = cloneZoneSeeds();
       resetHistory();
       mockPermissions.reset();
@@ -467,22 +493,97 @@ function createMockDb() {
       return inspections.map(cloneInspection);
     },
 
-    /** 점검 요청을 접수 상태로 등록한다(검사는 핸들러가 한다). */
+    /** id의 점검 요청 복사본. 없으면 null */
+    inspectionRequestById(requestId: string): MockInspectionRequest | null {
+      const request = inspections.find((item) => item.request_id === requestId);
+      return request ? cloneInspection(request) : null;
+    },
+
+    /**
+     * 점검 요청을 접수 상태(version 1)로 등록하고 등록 이력(CREATE)을 남긴다(검사는 핸들러가 한다).
+     * 구역은 요청 당시 수거함의 구역이다.
+     */
     createInspectionRequest(ownerId: string, binId: string, reason: string): MockInspectionRequest {
       inspectionCount += 1;
+      const now = formatKst(Date.now());
       const request: MockInspectionRequest = {
         request_id: `mock-ir-${String(inspectionCount).padStart(4, '0')}`,
         owner_id: ownerId,
         bin_id: binId,
+        zone_id: mockBins.find((bin) => bin.bin_id === binId)?.zone_id ?? '',
         reason,
         status: 'received',
         result: null,
         result_reason: null,
-        created_at: formatKst(Date.now()),
+        created_at: now,
         processed_at: null,
+        version: 1,
+        updated_at: now,
+        processed_by: null,
       };
       inspections = [...inspections, request];
+      inspectionHistory = [
+        ...inspectionHistory,
+        {
+          request_id: request.request_id,
+          action: 'CREATE',
+          from_status: null,
+          to_status: 'received',
+          result: null,
+          reason,
+          version: 1,
+          actor_id: ownerId,
+          created_at: now,
+          seq: inspectionHistory.length + 1,
+        },
+      ];
       return cloneInspection(request);
+    },
+
+    /**
+     * 관리자 상태 변경(검사는 핸들러가 한다): 상태·결과·사유를 바꾸고 version을 1 올리며 updated_at·processed_at =
+     * 지금, processed_by = 작업자로 쓰고 이력(STATUS_CHANGE)을 남긴다. 없는 요청이면 null
+     */
+    changeInspectionStatus(
+      requestId: string,
+      actorId: string,
+      update: InspectionStatusUpdate,
+    ): MockInspectionRequest | null {
+      const request = inspections.find((item) => item.request_id === requestId);
+      if (!request) return null;
+      const now = formatKst(Date.now());
+      const fromStatus = request.status;
+      request.status = update.status;
+      request.result = update.result;
+      request.result_reason = update.result_reason;
+      request.version += 1;
+      request.updated_at = now;
+      request.processed_at = now;
+      request.processed_by = actorId;
+      inspectionHistory = [
+        ...inspectionHistory,
+        {
+          request_id: requestId,
+          action: 'STATUS_CHANGE',
+          from_status: fromStatus,
+          to_status: update.status,
+          result: update.result,
+          reason: update.result_reason,
+          version: request.version,
+          actor_id: actorId,
+          created_at: now,
+          seq: inspectionHistory.length + 1,
+        },
+      ];
+      return cloneInspection(request);
+    },
+
+    /** 요청 이력(오래된 순: 시각 → 남긴 순서). 복사본을 돌려준다. */
+    inspectionHistoryOf(requestId: string): MockInspectionHistoryEntry[] {
+      return inspectionHistory
+        .filter((entry) => entry.request_id === requestId)
+        .sort((a, b) => (a.created_at === b.created_at ? a.seq - b.seq : a.created_at < b.created_at ? -1 : 1))
+        .map((entry) => ({ ...entry }));
     },
 
     toProfile(account: MockAccount): MyProfile {

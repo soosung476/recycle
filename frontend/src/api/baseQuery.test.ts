@@ -96,6 +96,29 @@ describe('오류 정규화', () => {
     });
   });
 
+  it('(S9 R-1) 점검 요청 상태 변경 409의 current(객체)를 보존하고, 객체가 아닌 current는 버린다', async () => {
+    const current = { request_id: 'r-1', status: 'done', version: 3, processed_by: null };
+    const conflict = createBaseQuery({
+      fetchFn: async () =>
+        jsonResponse({ code: 'INSPECTION_VERSION_CONFLICT', message: '먼저 처리했습니다.', current }, 409),
+    });
+    expect((await conflict('/api/v1/anything', fakeApi(), {})).error).toStrictEqual({
+      status: 409,
+      code: 'INSPECTION_VERSION_CONFLICT',
+      message: '먼저 처리했습니다.',
+      current,
+    });
+
+    const scalar = createBaseQuery({
+      fetchFn: async () => jsonResponse({ code: 'CONFLICT', message: '충돌', current: 'done' }, 409),
+    });
+    expect((await scalar('/api/v1/anything', fakeApi(), {})).error).toStrictEqual({
+      status: 409,
+      code: 'CONFLICT',
+      message: '충돌',
+    });
+  });
+
   it('네트워크 실패는 NETWORK_ERROR(status 0)로 정규화한다', async () => {
     const baseQuery = createBaseQuery({
       fetchFn: async () => {

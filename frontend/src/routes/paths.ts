@@ -37,7 +37,10 @@ export const ADMIN_RESULTS_PATH = '/admin/results';
  * 파일 탭은 쿼리 `file`(master·measurements·collections)에 남긴다.
  */
 export const ADMIN_RAW_DATA_PATH = '/admin/raw-data';
-/** 조치 요청 관리(관리자, S9 화면 예정) */
+/**
+ * 조치 요청 관리(관리자, S9). 상세는 `/admin/requests/:requestId`이고 접근 판정은 조치 요청 관리 메뉴
+ * (admin_requests read)를 따른다. 상태 변경은 같은 메뉴의 status 실행권이 있을 때만 보인다.
+ */
 export const ADMIN_REQUESTS_PATH = '/admin/requests';
 
 export const USER_PROFILE_PATH = '/me';
@@ -104,6 +107,11 @@ export function binDetailPathFor(area: Area, binId: string): string {
 /** 회원 상세 경로. ID는 경로 조각으로 인코딩한다. */
 export function memberDetailPath(memberId: string): string {
   return `${ADMIN_MEMBERS_PATH}/${encodeURIComponent(memberId)}`;
+}
+
+/** 조치 요청 상세 경로. ID는 경로 조각으로 인코딩한다. */
+export function requestDetailPath(requestId: string): string {
+  return `${ADMIN_REQUESTS_PATH}/${encodeURIComponent(requestId)}`;
 }
 
 /** 권한 메뉴(상위·하위)에서 경로가 같은 메뉴를 찾는다. */

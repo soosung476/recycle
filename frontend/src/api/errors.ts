@@ -92,6 +92,8 @@ function readErrorBody(data: unknown): ApiErrorBody | null {
   if (typeof data.field === 'string') body.field = data.field;
   if (typeof data.row === 'number' && Number.isFinite(data.row)) body.row = data.row;
   if (typeof data.trace_id === 'string') body.trace_id = data.trace_id;
+  // 점검 요청 상태 변경 409의 현재 요청(InspectionRequestConflictResponse.current)
+  if (isRecord(data.current)) body.current = data.current;
   return body;
 }
 

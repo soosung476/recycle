@@ -1037,12 +1037,122 @@ export interface RawCollectionItem extends RawSource {
   collected_at: string;
 }
 
+/* ───────────── 조치 요청 관리(S9) ─────────────
+ * `/api/v1/admin/requests/*`(조치 요청 관리 메뉴 admin_requests: 조회 read, 상태 변경 status). 관리자 3역할만 쓰고
+ * user는 403이다. 관리자는 담당 구역 제한 없이 전체 요청을 본다. 이름·모양은 백엔드
+ * `app/inspections/admin_schemas.py`와 같다. 상태·결과는 위의 InspectionRequestStatus·InspectionResult를 쓴다.
+ */
+
+/** 회원 표시 정보(소프트 삭제된 회원도 값을 그대로 준다) */
+export interface MemberRef {
+  member_id: string;
+  login_id: string;
+  display_name: string;
+}
+
+/** POST /api/v1/admin/requests/list 본문. 정렬은 서버 고정(created_at desc → request id desc) */
+export interface AdminInspectionRequestListRequest {
+  /** null이면 전체 */
+  status: InspectionRequestStatus | null;
+  /** 앞뒤 공백을 뺀 값(50자 이하). null이면 조건 없음. 수거함 bin_id·bin_name 부분 일치 */
+  keyword: string | null;
+  page: number;
+  size: number;
+}
+
+/** 조치 요청 1건(목록 행) */
+export interface AdminInspectionRequestItem {
+  request_id: string;
+  bin_id: string;
+  /** 수거함 이름(raw_bins) */
+  bin_name: string;
+  /** 요청 당시 수거함의 구역 */
+  zone_id: string;
+  zone_name: string;
+  /** 요청 사유 */
+  reason: string;
+  status: InspectionRequestStatus;
+  /** 처리 전 null */
+  result: InspectionResult | null;
+  /** 처리 전 null */
+  result_reason: string | null;
+  requester: MemberRef;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  created_at: string;
+  updated_at: string;
+  /** 처리 전 null */
+  processed_by: MemberRef | null;
+  processed_at: string | null;
+  /** 동시 수정 검사용 버전(1부터). 상태 변경 때 보낸다 */
+  version: number;
+}
+
+/** 가장 최근에 반영한 기간의 현재 결과에서 그 수거함 최신 상태 행. 미확인은 수치·측정 시각이 null */
+export interface AdminInspectionLatest extends BinDetailLatest {
+  period_start: string;
+  period_end: string;
+}
+
+/** 요청 이력 작업: CREATE = 사용자 등록, STATUS_CHANGE = 관리자 상태 변경 */
+export type InspectionAction = 'CREATE' | 'STATUS_CHANGE';
+
+/** 요청 이력 1건(E4) */
+export interface AdminInspectionHistoryItem {
+  action: InspectionAction;
+  /** 이전 상태(등록은 null) */
+  from_status: InspectionRequestStatus | null;
+  to_status: InspectionRequestStatus;
+  result: InspectionResult | null;
+  /** 등록은 요청 사유, 상태 변경은 처리 사유 */
+  reason: string | null;
+  /** 이 작업 뒤의 요청 version */
+  version: number;
+  actor: MemberRef;
+  created_at: string;
+}
+
+/** GET /api/v1/admin/requests/{request_id} 응답(상태 변경 200 응답도 이 형태) */
+export interface AdminInspectionRequestDetail extends AdminInspectionRequestItem {
+  /** 수거함 기준 정보(현재 raw_bins) */
+  bin: BinDetailBin;
+  /** 현재 결과가 없거나 그 기간 결과에 수거함 행이 없으면 null */
+  latest: AdminInspectionLatest | null;
+  /** 오래된 것부터(created_at asc → id asc), 등록(CREATE) 포함 */
+  history: AdminInspectionHistoryItem[];
+}
+
+/** 관리자가 바꿀 수 있는 상태(received는 허용 밖) */
+export type InspectionTargetStatus = 'reviewing' | 'done' | 'on_hold';
+
+/** PUT /api/v1/admin/requests/{request_id}/status 본문 */
+export interface AdminInspectionStatusChange {
+  status: InspectionTargetStatus;
+  /** done·on_hold이면 필수, reviewing이면 null */
+  result: InspectionResult | null;
+  /** done·on_hold이면 앞뒤 공백을 뺀 1~500자, reviewing이면 null */
+  result_reason: string | null;
+  /** 조회한 상세의 version */
+  version: number;
+}
+
+/** 상태 변경 409 본문(version 불일치·허용되지 않는 전환). current는 판정 시점의 현재 요청 */
+export interface InspectionRequestConflictResponse {
+  code: 'INSPECTION_VERSION_CONFLICT' | 'INSPECTION_INVALID_TRANSITION';
+  message: string;
+  current: AdminInspectionRequestItem;
+}
+
 /** 서버 오류 본문 */
 export interface ApiErrorBody {
   code: string;
   message: string;
   field?: string;
   row?: number;
+  /**
+   * 점검 요청 상태 변경 409(INSPECTION_VERSION_CONFLICT·INSPECTION_INVALID_TRANSITION)의 현재 요청(목록 행 형태).
+   * 정규화는 객체이면 그대로 보존하고, 화면이 모양을 확인해 쓴다.
+   */
+  current?: unknown;
   trace_id?: string;
 }
 

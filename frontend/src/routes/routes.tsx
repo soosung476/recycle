@@ -11,6 +11,7 @@ import {
 } from '../features/members/MembersScreens';
 import { PermissionsRoute } from '../features/permissions/PermissionsScreens';
 import { RawDataScreen } from '../features/rawData/RawDataScreens';
+import { RequestDetailScreen, RequestListScreen } from '../features/requests/RequestsScreens';
 import { ResultsScreen } from '../features/results/ResultsScreens';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { UserHomePage } from '../pages/UserHomePage';
@@ -27,6 +28,7 @@ import {
   ADMIN_PERMISSIONS_PATH,
   ADMIN_PROFILE_PATH,
   ADMIN_RAW_DATA_PATH,
+  ADMIN_REQUESTS_PATH,
   ADMIN_RESULTS_PATH,
   CHANGE_REQUIRED_PATH,
   SIGNUP_PATH,
@@ -45,6 +47,7 @@ const MENU_SCREENS: Partial<Record<string, ReactNode>> = {
   [USER_BINS_PATH]: <BinListScreen area="user" />,
   [ADMIN_BINS_PATH]: <BinListScreen area="admin" />,
   [ADMIN_MEMBERS_PATH]: <MemberListScreen />,
+  [ADMIN_REQUESTS_PATH]: <RequestListScreen />,
   [ADMIN_RESULTS_PATH]: <ResultsScreen />,
   [ADMIN_RAW_DATA_PATH]: <RawDataScreen />,
   [USER_PROFILE_PATH]: <MyProfilePage area="user" />,
@@ -94,6 +97,16 @@ const memberRoutes: RouteObject[] = [
   },
 ];
 
+/** 조치 요청 상세(S9): 접근은 조치 요청 관리 메뉴(목록 경로)의 판정을 그대로 쓴다. */
+const requestDetailRoute: RouteObject = {
+  path: `${ADMIN_REQUESTS_PATH}/:requestId`,
+  element: (
+    <MenuRoute path={ADMIN_REQUESTS_PATH}>
+      <RequestDetailScreen />
+    </MenuRoute>
+  ),
+};
+
 /**
  * 사용자 영역은 `/`, 관리자 영역은 `/admin`(G1). 로그인 화면은 영역별로 따로 둔다(G2).
  * 회원 가입과 임시 비밀번호 변경은 메뉴가 아닌 공개·특수 경로다.
@@ -112,6 +125,7 @@ export const appRoutes: RouteObject[] = [
       ...ADMIN_MENU_PATHS.map(menuRoute),
       binDetailRoute(ADMIN_BINS_PATH, 'admin'),
       ...memberRoutes,
+      requestDetailRoute,
       { path: '*', element: <NotFoundPage /> },
     ],
   },
