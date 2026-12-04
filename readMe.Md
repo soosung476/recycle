@@ -118,6 +118,7 @@ uv run ruff format --check .
 
 - 테스트는 `TEST_DATABASE_URL`만 씁니다. DB명이 `_test`로 끝나지 않으면 테스트 세션을 시작하지 않습니다(종료 코드 4).
 - 세션 시작 시 테스트 스키마에 마이그레이션을 적용하고, 테스트마다 트랜잭션을 롤백해 데이터를 격리합니다. 테스트 중에는 스케줄러가 꺼지고 로그는 임시 폴더에 씁니다.
+- 로컬·CI는 MariaDB 12.3(`innodb_snapshot_isolation` 기본 ON)입니다. 이 값이 꺼진 서버(예: MariaDB 11.4 기본값)에서는 스냅숏 충돌(1020)을 확인하는 테스트 1개(`test_write_concurrency.py`의 내 정보 수정 경합)를 이유와 함께 건너뜁니다(`pytest -rs`로 확인).
 
 ### CORS·쿠키 메모
 
@@ -467,7 +468,7 @@ backend/
 
 ### CI
 
-`.github/workflows/backend.yml`이 MariaDB 서비스 컨테이너를 띄우고 더미 비밀값 환경 변수로 `uv sync`, `ruff check`, `ruff format --check`, `pytest -q`를 `backend/`에서 실행합니다.
+`.github/workflows/backend.yml`이 MariaDB 12.3 서비스 컨테이너(로컬과 같은 버전)를 띄우고 더미 비밀값 환경 변수로 `uv sync`, `ruff check`, `ruff format --check`, `pytest -q`를 `backend/`에서 실행합니다.
 
 ---
 

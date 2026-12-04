@@ -48,6 +48,7 @@ from tests.concurrency_support import (
     PausingTokenSource,
     delete_committed_members,
     in_thread,
+    snapshot_isolation_on,
     wait_for_blocked_statement,
     wait_until_done_or_blocked,
 )
@@ -271,6 +272,10 @@ def test_revoke_all_sessions_waits_for_concurrent_refresh_and_revokes_its_family
 def test_profile_update_after_concurrent_commit_is_409_and_retry_succeeds(
     engine: Engine, race_member: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if not snapshot_isolation_on(engine):
+        # 스냅숏 격리가 꺼진 서버는 이 경합에서 충돌 없이 나중 쓰기가 이긴다(200). 확인할 1020
+        # 충돌이 생기지 않으므로 건너뛴다(내 정보 수정은 명세상 version 검사 대상이 아님, B6).
+        pytest.skip("innodb_snapshot_isolation=OFF 서버: 1020 충돌이 생기지 않음")
     app = create_app()
     tokens = login(TestClient(app), RACE_LOGIN_ID)
     flush_or_conflict = me_service.flush_or_conflict

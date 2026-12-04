@@ -27,6 +27,16 @@ _RUNNING_STATEMENTS = text(
     " WHERE ID <> CONNECTION_ID() AND COMMAND = 'Query' AND INFO LIKE :pattern"
 )
 LOCKING_READ = "%FOR UPDATE%"
+_SNAPSHOT_ISOLATION = text("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'")
+
+
+def snapshot_isolation_on(engine: Engine) -> bool:
+    """서버가 `innodb_snapshot_isolation=ON`인지(새 연결의 세션 값 = 서버 기본값). 이 변수가 없는
+    옛 서버나 OFF인 서버(예: MariaDB 11.4 기본값)는 스냅숏 뒤에 바뀐 행을 고쳐도 1020 충돌이 나지
+    않고 나중 쓰기가 이긴다. 로컬·CI의 MariaDB 12.3은 기본 ON이다."""
+    with engine.connect() as connection:
+        row = connection.execute(_SNAPSHOT_ISOLATION).first()
+    return row is not None and str(row[1]).upper() == "ON"
 
 
 def wait_for_blocked_statement(engine: Engine, pattern: str, timeout: float = 10.0) -> bool:
