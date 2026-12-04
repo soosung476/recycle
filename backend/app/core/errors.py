@@ -79,6 +79,8 @@ class ErrorCode(StrEnum):
     # 수거함 목록·상세·점검 요청(스토리 ⑦-2)
     BIN_NOT_FOUND = "BIN_NOT_FOUND"
     INSPECTION_REQUEST_OPEN = "INSPECTION_REQUEST_OPEN"
+    # 관리자 조치 요청 관리(스토리 ⑧)
+    INSPECTION_REQUEST_NOT_FOUND = "INSPECTION_REQUEST_NOT_FOUND"
 
 
 @dataclass(frozen=True)
@@ -180,6 +182,8 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
     ErrorCode.INSPECTION_REQUEST_OPEN: ErrorSpec(
         409, "이 수거함에는 처리 중인 점검 요청이 있습니다."
     ),
+    # 관리자 조치 요청 상세: 없는 요청 ID
+    ErrorCode.INSPECTION_REQUEST_NOT_FOUND: ErrorSpec(404, "점검 요청을 찾을 수 없습니다."),
 }
 
 

@@ -402,6 +402,24 @@ KPI 1(수거함 수, 최신 상태)과 KPI 2(관측 건수, 기간 내 전체)�
 
 **샘플 파일로 확인**: 11/28 관리자 list는 `counts` `{recommended: 10, all: 108, unknown: 12}`이고, all 탭 status over 10·normal 98입니다.
 
+### 조치 요청 관리
+
+관리자가 사용자의 수거 점검 요청을 상태·수거함으로 검색하고, 요청 수거함의 기준 정보·최근 측정 상태·처리 이력을 확인합니다(명세 '관리자 요청 처리와 권한 이력', 7.4절 R4, 8절). 관리자는 담당 구역 제한 없이 **전체** 요청을 봅니다. 권한은 매 요청 DB에서 읽습니다(K10).
+
+| API | 권한 | 설명 |
+|---|---|---|
+| `POST /api/v1/admin/requests/list` | 관리자 3역할, admin_requests read | 요청 목록(아래). `user`는 403, 미인증 401 |
+| `GET /api/v1/admin/requests/{request_id}` | 관리자 3역할, admin_requests read | 요청 상세(아래) |
+
+- **list** `{status: "received"|"reviewing"|"done"|"on_hold"|null, keyword: string|null, page, size}` -> `{items, total, page, size}`. `status` null이면 전체입니다. `keyword`는 앞뒤 공백 제거 후 빈 값이면 조건 없음, 50자 이하이고 요청 대상 수거함의 bin_id·bin_name 부분 일치(대소문자 무시, `%`·`_`는 문자 그대로, 수거함 목록과 같은 조건)입니다. 정렬은 **created_at desc -> request id desc로 고정**, `page` 1~100000·`size` 1~100(기본 1·20, 공통 목록 계약)입니다.
+  - 행 `{request_id, bin_id, bin_name, zone_id, zone_name, reason, status, result, result_reason, requester: {member_id, login_id, display_name}, created_at, updated_at, processed_by: null|{member_id, login_id, display_name}, processed_at, version}`. `zone_id`는 요청 당시 구역, `bin_name`·`zone_name`은 raw_bins 값입니다. 처리 전에는 `result`·`result_reason`·`processed_by`·`processed_at`이 null입니다. 요청자·처리자가 삭제된(소프트 삭제) 회원이어도 값을 그대로 보여 줍니다. `version`은 상태 변경 때 보낼 동시 수정 검사 값입니다.
+  - 입력 오류는 400 `VALIDATION_ERROR`와 `field`(`status` 허용 밖 값, `keyword` 51자 이상, `page`·`size` 범위 밖, 알 수 없는 필드)입니다.
+- **detail** -> 목록 행 필드 + `bin: {bin_id, bin_name, zone_id, zone_name, bin_type, threshold_pct}`(현재 raw_bins) + `latest: null|{period_start, period_end, fill_pct, excess_pct, is_over_threshold, measured_at, last_collected_at}` + `history: [{action, from_status, to_status, result, reason, version, actor: {member_id, login_id, display_name}, created_at}]`.
+  - `latest`는 **가장 최근에 반영한 기간**(대시보드 filters의 `default_period_start`와 같은 규칙: `applied_at`이 가장 늦은 기간)의 현재 결과에서 그 수거함 최신 상태 행입니다. 현재 결과가 없거나 그 기간 결과에 수거함 행이 없으면 null, 미확인 수거함은 객체 안 `fill_pct`·`excess_pct`·`is_over_threshold`가 null입니다(`excess_pct = fill_pct − threshold_pct`, 수치는 JSON 숫자).
+  - `history`는 요청 이력(`inspection_request_history`)을 오래된 것부터(created_at asc -> id asc) 주고, 사용자 등록(`CREATE`) 행을 포함합니다.
+  - `request_id`가 UUID 형식이 아니면 400 `VALIDATION_ERROR`(`field: request_id`), 없으면 404 `INSPECTION_REQUEST_NOT_FOUND`입니다.
+- 다음 단계(⑧-2): 상태 변경(접수·검토 중·처리 완료·보류, 결과·사유 입력, `version` 불일치 409, 처리자 기록, 이력)입니다.
+
 ### API 공통 계약
 
 - 오류 응답: `{"code": "...", "message": "..."}`, 고칠 수 있는 오류에는 `field` 또는 `row`가 붙습니다. 입력 검증 실패는 422가 아니라 **400**입니다. 서버 내부 오류는 `{"code": "INTERNAL_ERROR", "message": "...", "trace_id": "..."}`만 줍니다. 오류 코드표는 `backend/app/core/errors.py`의 `ERROR_CATALOG`입니다.
@@ -432,7 +450,7 @@ backend/
 │   ├── results/           # 전처리 결과: 파일 읽기(reader)·검사(validation)·대기 묶음·오류 행 CSV·만료 작업, 반영(apply)·현재 결과 조회(current)·이전 파일 삭제 작업, 조회 기간 본문(period)
 │   ├── dashboard/         # 대시보드: 필터·요약(KPI·구역별 값)·선택 수거함 시간대 차트(사용자 담당 구역·관리자 전체)
 │   ├── bins/              # 수거함 목록(탭·검색·정렬·페이지)·상세(사용자 담당 구역·관리자 전체)
-│   ├── inspections/       # 점검 요청 테이블·이력, 사용자 점검 요청 등록
+│   ├── inspections/       # 점검 요청 테이블·이력, 사용자 점검 요청 등록, 관리자 조치 요청 목록·상세(admin_router·admin_service)
 │   └── zones/             # 구역 목록, 회원-구역 테이블, 담당 구역 범위(get_zone_scope)·범위 조건과 입력 검사(scope)
 ├── alembic/               # 마이그레이션
 ├── scripts/               # init_env.py(.env 생성), setup_local_db.py(DB·계정 준비)

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import ColumnElement, and_, case, func, literal, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Mapped, Session
 from sqlalchemy.sql.elements import UnaryExpression
 
 from app.raw_data.models import RawBin
@@ -24,6 +24,17 @@ def bin_types(db: Session, scope: ZoneScope) -> list[str]:
     """범위 안 raw_bins의 수거함 유형(문자열 오름차순)."""
     query = select(RawBin.bin_type).where(zone_condition(RawBin.zone_id, scope)).distinct()
     return sorted(db.scalars(query))
+
+
+def keyword_condition(
+    bin_id: Mapped[str], bin_name: Mapped[str], keyword: str
+) -> ColumnElement[bool]:
+    """bin_id·bin_name 부분 일치. 대소문자 무시(bin_id는 이진 콜레이션이라 LOWER로 맞춤), %·_는
+    문자 그대로(autoescape). 관리자 조치 요청 목록(⑧-1)도 같은 조건을 쓴다."""
+    word = keyword.lower()
+    return func.lower(bin_id).contains(word, autoescape=True) | func.lower(bin_name).contains(
+        word, autoescape=True
+    )
 
 
 @dataclass(frozen=True)
@@ -48,12 +59,7 @@ class LatestFilter:
     def with_keyword(self) -> list[ColumnElement[bool]]:
         conditions = self.base()
         if self.keyword is not None:
-            # 대소문자 무시(bin_id는 이진 콜레이션이라 LOWER로 맞춤), %·_는 문자 그대로(autoescape)
-            word = self.keyword.lower()
-            conditions.append(
-                func.lower(L.bin_id).contains(word, autoescape=True)
-                | func.lower(L.bin_name).contains(word, autoescape=True)
-            )
+            conditions.append(keyword_condition(L.bin_id, L.bin_name, self.keyword))
         return conditions
 
 

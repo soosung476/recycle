@@ -43,15 +43,22 @@ from app.results import current
 from app.results import repository as results_repository
 from app.results.constants import RESULT_TYPE_ORDER
 from app.results.models import ResultActivePeriod
+from app.results.schemas import ActiveResultPeriod
 from app.zones import scope as zone_scope
 from app.zones.service import ZoneScope
 
 # ---- 필터 ----
 
 
+def latest_applied_period(periods: Iterable[ActiveResultPeriod]) -> ActiveResultPeriod | None:
+    """가장 최근에 반영한 기간(applied_at이 가장 늦은, 같으면 period_start가 늦은 기간). 없으면
+    None. filters의 default_period_start와 관리자 조치 요청 상세(⑧-1)의 latest가 같이 쓴다."""
+    return max(periods, key=lambda p: (p.applied_at, p.period_start), default=None)
+
+
 def filters(db: Session, scope: ZoneScope) -> DashboardFiltersResponse:
     periods = current.active_results(db).periods
-    latest = max(periods, key=lambda p: (p.applied_at, p.period_start), default=None)
+    latest = latest_applied_period(periods)
     return DashboardFiltersResponse(
         scope=DashboardScope.ALL if scope.all_zones else DashboardScope.ASSIGNED,
         zones=[

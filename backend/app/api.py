@@ -9,6 +9,7 @@
 admin_protected_router.include_router(admin_raw_data_router)
 admin_protected_router.include_router(admin_zones_router)
 admin_protected_router.include_router(admin_results_router)
+admin_protected_router.include_router(admin_requests_router)
 
 사용자 기능 API(예: 대시보드 `/api/v1/dashboard`, 수거함 `/api/v1/bins`)는 `api_router`에 직접
 붙이고, 각 API가 사용자 영역 메뉴의 `require_permission`으로 검사한다(관리자 역할은 영역이
@@ -26,6 +27,7 @@ from app.core.errors import error_responses
 from app.dashboard.router import admin_router as admin_dashboard_router
 from app.dashboard.router import router as dashboard_router
 from app.health.router import router as health_router
+from app.inspections.admin_router import router as admin_requests_router
 from app.inspections.router import router as inspections_router
 from app.me.router import router as me_router
 from app.permissions.dependencies import require_admin_role
@@ -48,6 +50,7 @@ admin_protected_router.include_router(admin_zones_router)
 admin_protected_router.include_router(admin_results_router)
 admin_protected_router.include_router(admin_dashboard_router)
 admin_protected_router.include_router(admin_bins_router)
+admin_protected_router.include_router(admin_requests_router)
 
 admin_router = APIRouter(prefix=ADMIN_PREFIX)
 admin_router.include_router(admin_auth_router)
