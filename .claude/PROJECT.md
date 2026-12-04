@@ -21,7 +21,6 @@
 | `local-env.md` | 로컬 DB·`.env`·초기 데이터 준비, DB 연결·테스트 스키마 문제, CI |
 
 - `readMe.Md`(설치·실행, MariaDB 설정, 최초 관리자 생성, 샘플 CSV 적재, 기능별 API 설명. 제출물, 파일명 대소문자 그대로)는 약 86KB다. 통째로 읽지 말고 `grep -n '^#' readMe.Md`로 절을 찾아 필요한 절만 읽는다.
-- **이 브랜치 상태**: `feature/backend`를 합치기 전이라 `backend/`·`readMe.Md`·`.github/`가 없다. 백엔드 명령(`cd backend …`)은 실행 대상이 없고, `readMe.Md`는 `git show feature/backend:readMe.Md`로 필요한 절만 읽는다. 합친 뒤 이 줄을 지운다.
 - `.claude/`, `CLAUDE.md`: Claude 오케스트레이션 설정 (제품 코드 아님)
 
 ## 공통 규칙 (모든 작업)

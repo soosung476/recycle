@@ -1,0 +1,3 @@
+# 앱 파일 로그 (LOG_FILE 기본 경로)
+logs/
+*.log
