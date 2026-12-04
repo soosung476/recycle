@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, Outlet } from 'react-router';
-import { isAdminRole } from '../api/types';
+import { isAdminRole, type MenuAction } from '../api/types';
 import { useAppSelector } from '../app/hooks';
 import { AppLayout } from '../components/layout/AppLayout';
 import { HeaderOnlyLayout } from '../components/layout/HeaderOnlyLayout';
@@ -71,13 +71,21 @@ export function AreaGuard({ area }: { area: Area }) {
 }
 
 /**
- * ⑤ 권한 메뉴에 없는(회수·비활성) 메뉴 경로는 403.
+ * ⑤ 권한 메뉴에 없는(회수·비활성) 메뉴 경로는 403. action을 주면 그 기능 실행권이 없어도 403(예: 회원 등록은 create).
  * 있으면 그 화면(children), 화면이 아직 없으면 메뉴 이름의 '준비 중' 화면.
  */
-export function MenuRoute({ path, children }: { path: string; children?: ReactNode }) {
+export function MenuRoute({
+  path,
+  action,
+  children,
+}: {
+  path: string;
+  action?: MenuAction;
+  children?: ReactNode;
+}) {
   const menus = useAppSelector(selectMenus);
   const menu = findMenuByPath(menus, path);
-  if (!menu) return <ForbiddenPage />;
+  if (!menu || (action !== undefined && !menu.actions.includes(action))) return <ForbiddenPage />;
   return children ?? <ComingSoonPage title={menu.name} />;
 }
 

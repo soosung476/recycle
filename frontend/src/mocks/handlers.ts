@@ -4,6 +4,8 @@
 import { http, HttpResponse } from 'msw';
 import {
   ACCOUNT_PATHS,
+  ADMIN_MEMBER_PATHS,
+  ADMIN_ZONES_PATH,
   API_BASE_URL,
   AUTH_PATHS,
   BIN_PATHS,
@@ -14,8 +16,11 @@ import {
   isAdminRole,
   type ApiErrorBody,
   type LoginRequest,
+  type MenuAction,
   type Role,
 } from '../api/types';
+import { formatKst } from '../lib/kst';
+import { findMenuByPath } from '../routes/paths';
 import {
   validatePasswordChange,
   validateProfileUpdate,
@@ -38,6 +43,20 @@ import {
 } from './dashboardMock';
 import { mockDb } from './db';
 import type { MockAccount } from './fixtures';
+import {
+  adminZones,
+  assignMemberZones,
+  changeMemberRole,
+  changeMemberStatus,
+  createMember,
+  deleteMember,
+  issueTemporaryPassword,
+  memberDetail,
+  memberHistory,
+  memberZones,
+  searchMembers,
+  updateMember,
+} from './membersMock';
 
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
@@ -206,6 +225,142 @@ const inspectionRequestHandler = http.post(apiUrl(INSPECTION_REQUESTS_PATH), asy
   return outcomeResponse(createInspectionFor(account, body), 201);
 });
 
+/** 회원 관리 메뉴 경로. 이 메뉴의 실행권으로 회원 관리 API 접근을 판정한다. */
+const ADMIN_MEMBERS_MENU_PATH = '/admin/members';
+
+type MemberCallName =
+  | 'search'
+  | 'create'
+  | 'detail'
+  | 'update'
+  | 'status'
+  | 'role'
+  | 'delete'
+  | 'temporary-password'
+  | 'history'
+  | 'zones'
+  | 'zones:update';
+
+/**
+ * 관리자 회원 관리 호출 기록 키: `admin-members:<name>`(예: `admin-members:search`, `admin-members:zones:update`).
+ * 구역 목록(`GET /api/v1/admin/zones`)은 `admin-zones`다.
+ */
+export function membersCallKey(name: MemberCallName): string {
+  return `admin-members:${name}`;
+}
+
+export const ADMIN_ZONES_CALL_KEY = 'admin-zones';
+
+/** 관리자 영역 API의 인증·역할 확인(user 403). 통과하면 현재 계정을 돌려준다. */
+function adminAccount(): MockAccount | Response {
+  return dashboardAccount('admin');
+}
+
+/** 회원 관리 API: 관리자 역할 + 회원 관리 메뉴의 action 실행권 */
+function membersAccount(action: MenuAction): MockAccount | Response {
+  const account = adminAccount();
+  if (account instanceof Response) return account;
+  const menu = findMenuByPath(mockDb.menusFor(account.user.role), ADMIN_MEMBERS_MENU_PATH);
+  return menu?.actions.includes(action) ? account : forbidden();
+}
+
+function memberIdOf(params: Record<string, string | readonly string[] | undefined>): string {
+  const value = params.memberId;
+  return typeof value === 'string' ? value : '';
+}
+
+/** 회원 한 명의 경로 패턴(경로 매개변수 memberId). 화면 쪽 ADMIN_MEMBER_PATHS와 같은 경로다. */
+const MEMBER_PATH = '/api/v1/admin/members/:memberId';
+
+/** 관리자 회원 관리(S5)와 구역 목록 */
+const memberHandlers = [
+  http.post(apiUrl(ADMIN_MEMBER_PATHS.search), async ({ request }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(membersCallKey('search'), body);
+    const account = membersAccount('read');
+    if (account instanceof Response) return account;
+    return outcomeResponse(searchMembers(account, body));
+  }),
+  http.post(apiUrl(ADMIN_MEMBER_PATHS.create), async ({ request }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(membersCallKey('create'), body);
+    const account = membersAccount('create');
+    if (account instanceof Response) return account;
+    return outcomeResponse(createMember(account, body), 201);
+  }),
+  http.get(apiUrl(MEMBER_PATH), ({ params }) => {
+    mockDb.recordCall(membersCallKey('detail'));
+    const account = membersAccount('read');
+    if (account instanceof Response) return account;
+    return outcomeResponse(memberDetail(account, memberIdOf(params)));
+  }),
+  http.patch(apiUrl(MEMBER_PATH), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(membersCallKey('update'), body);
+    const account = membersAccount('update');
+    if (account instanceof Response) return account;
+    return outcomeResponse(updateMember(account, memberIdOf(params), body));
+  }),
+  http.put(apiUrl(`${MEMBER_PATH}/status`), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(membersCallKey('status'), body);
+    const account = membersAccount('status');
+    if (account instanceof Response) return account;
+    return outcomeResponse(changeMemberStatus(account, memberIdOf(params), body));
+  }),
+  http.put(apiUrl(`${MEMBER_PATH}/role`), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(membersCallKey('role'), body);
+    const account = membersAccount('update');
+    if (account instanceof Response) return account;
+    return outcomeResponse(changeMemberRole(account, memberIdOf(params), body));
+  }),
+  http.delete(apiUrl(MEMBER_PATH), ({ params }) => {
+    mockDb.recordCall(membersCallKey('delete'));
+    const account = membersAccount('delete');
+    if (account instanceof Response) return account;
+    const outcome = deleteMember(account, memberIdOf(params));
+    return outcome.ok ? noContent() : errorResponse(outcome.status, outcome.body);
+  }),
+  // 임시 비밀번호는 한 번만 보여 주므로 응답을 캐시하지 않게 한다(백엔드와 같은 머리글).
+  http.post(apiUrl(`${MEMBER_PATH}/temporary-password`), ({ params }) => {
+    mockDb.recordCall(membersCallKey('temporary-password'));
+    const account = membersAccount('update');
+    if (account instanceof Response) return account;
+    const outcome = issueTemporaryPassword(account, memberIdOf(params));
+    return outcome.ok
+      ? HttpResponse.json(outcome.data, { headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' } })
+      : errorResponse(outcome.status, outcome.body);
+  }),
+  http.post(apiUrl(`${MEMBER_PATH}/history`), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(membersCallKey('history'), body);
+    const account = membersAccount('read');
+    if (account instanceof Response) return account;
+    return outcomeResponse(memberHistory(memberIdOf(params), body));
+  }),
+  http.get(apiUrl(`${MEMBER_PATH}/zones`), ({ params }) => {
+    mockDb.recordCall(membersCallKey('zones'));
+    const account = membersAccount('read');
+    if (account instanceof Response) return account;
+    return outcomeResponse(memberZones(memberIdOf(params)));
+  }),
+  http.put(apiUrl(`${MEMBER_PATH}/zones`), async ({ request, params }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(membersCallKey('zones:update'), body);
+    const account = membersAccount('update');
+    if (account instanceof Response) return account;
+    return outcomeResponse(assignMemberZones(account, memberIdOf(params), body));
+  }),
+  // 구역 목록: 관리자 3역할이면 메뉴 권한 없이 쓴다.
+  http.get(apiUrl(ADMIN_ZONES_PATH), () => {
+    mockDb.recordCall(ADMIN_ZONES_CALL_KEY);
+    const account = adminAccount();
+    if (account instanceof Response) return account;
+    return HttpResponse.json(adminZones());
+  }),
+];
+
 export const handlers = [
   loginHandler(AUTH_PATHS.login, 'login', (role) => role === 'user'),
   loginHandler(AUTH_PATHS.adminLogin, 'admin-login', (role) => isAdminRole(role)),
@@ -317,6 +472,13 @@ export const handlers = [
       });
     }
     mockDb.setPassword(account.user.id, result.value.new_password);
+    mockDb.addHistory({
+      member_id: account.user.id,
+      action: 'change_password',
+      changed_fields: ['password'],
+      actor_id: account.user.id,
+      changed_at: formatKst(Date.now()),
+    });
     return noContent();
   }),
 
@@ -338,6 +500,13 @@ export const handlers = [
     });
     if (!result.ok) return validationError(result.errors);
     mockDb.setPassword(account.user.id, result.value.new_password, { clearMustChange: true });
+    mockDb.addHistory({
+      member_id: account.user.id,
+      action: 'change_temporary_password',
+      changed_fields: ['password'],
+      actor_id: account.user.id,
+      changed_at: formatKst(Date.now()),
+    });
     mockDb.signOut();
     return noContent();
   }),
@@ -347,4 +516,5 @@ export const handlers = [
   ...binsHandlers('user'),
   ...binsHandlers('admin'),
   inspectionRequestHandler,
+  ...memberHandlers,
 ];

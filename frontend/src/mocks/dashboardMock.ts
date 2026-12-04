@@ -21,12 +21,12 @@ import {
   MOCK_PERIOD_HOURS,
   mockBins,
   mockResultSets,
-  mockZoneAssignments,
   mockZones,
   type MockHourlyRow,
   type MockLatestRow,
   type MockResultSet,
 } from './dashboardData';
+import { mockDb } from './db';
 import type { MockAccount } from './fixtures';
 
 export type MockDashboardOutcome<T> =
@@ -44,10 +44,10 @@ export function badRequest<T>(code: string, message: string, field: string): Moc
   return { ok: false, status: 400, body: { code, message, field } };
 }
 
-/** 계정이 조회할 수 있는 구역(zone_id 순) */
+/** 계정이 조회할 수 있는 구역(zone_id 순). 사용자는 목 서버의 현재 담당 구역 배정을 읽는다(K6). */
 export function scopeZonesFor(account: MockAccount): DashboardZone[] {
   if (isAdminRole(account.user.role)) return [...mockZones];
-  const assigned = new Set(mockZoneAssignments[account.user.id] ?? []);
+  const assigned = new Set(mockDb.zoneIdsOf(account.user.id));
   return mockZones.filter((zone) => assigned.has(zone.zone_id));
 }
 

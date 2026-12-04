@@ -12,13 +12,13 @@ import type {
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { DelayedSpinner } from '../../components/DelayedSpinner';
 import { ErrorNotice } from '../../components/ErrorNotice';
+import { ListPagination } from '../../components/ListPagination';
 import type { Area } from '../../routes/paths';
 import { DASHBOARD_MESSAGES } from '../dashboard/dashboardMessages';
 import { selectDashboardConditions } from '../dashboard/dashboardSlice';
 import { formatCount, zoneDisplayNames } from '../dashboard/format';
 import { PeriodMetaItem, UploadMetaItem } from '../dashboard/ResultMeta';
 import { BinListConditionsCard, type BinListQuery } from './BinListConditionsCard';
-import { BinListPagination } from './BinListPagination';
 import { useBinFiltersQuery, useBinListQuery, type BinListArgs } from './binsApi';
 import { BINS_MESSAGES } from './binsMessages';
 import {
@@ -315,10 +315,11 @@ export function BinListPage({ area }: { area: Area }) {
                 onOpenBin={openBin}
               />
             )}
-            <BinListPagination
+            <ListPagination
               total={result.total}
               page={result.page}
               pageSize={result.size}
+              unit="개"
               selectedPageSize={active.pageSize}
               onPage={(page) => dispatch(binListPageSelected({ area, page }))}
               onPageSize={(pageSize) => dispatch(binListPageSizeSelected({ area, pageSize }))}

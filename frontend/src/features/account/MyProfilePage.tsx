@@ -6,7 +6,6 @@ import type { MyProfile } from '../../api/types';
 import { useAppDispatch } from '../../app/hooks';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { FormAlert } from '../../components/form/FormAlert';
-import { FormField } from '../../components/form/FormField';
 import {
   clientFormErrors,
   emptyFormErrors,
@@ -17,6 +16,8 @@ import { Spinner } from '../../components/Spinner';
 import { StatusBadge } from '../../components/StatusBadge';
 import { passwordPathFor, type Area } from '../../routes/paths';
 import { currentUserUpdated } from '../auth/authSlice';
+import { PROFILE_FIELDS } from './accountFields';
+import { ProfileFormFields } from './AccountFormFields';
 import {
   ACCOUNT_STATUS_LABELS,
   ACCOUNT_STATUS_TONES,
@@ -28,14 +29,6 @@ import {
 import { validateProfileUpdate, type ProfileField, type ProfileInput } from './validation';
 
 export const PROFILE_SAVED_MESSAGE = '저장했습니다.';
-
-const PROFILE_FIELDS: readonly ProfileField[] = ['display_name', 'email', 'phone'];
-
-const PROFILE_HINTS = {
-  display_name: '화면에 표시할 이름입니다. 50자 이하입니다.',
-  email: '예: name@example.com. 영문 소문자로 저장하며, 다른 계정이 쓰는 이메일은 쓸 수 없습니다.',
-  phone: '숫자 10~11자리입니다. 하이픈(-)을 넣어도 되고, 비우고 저장하면 삭제합니다.',
-} as const;
 
 function toFormValues(profile: MyProfile): ProfileInput {
   return {
@@ -141,38 +134,7 @@ function ProfileEditForm({ profile, area }: { profile: MyProfile; area: Area }) 
         onSubmit={(event) => void handleSubmit(event)}
         noValidate
       >
-        <FormField
-          id={fieldId('display_name')}
-          label="표시 이름"
-          requirement="required"
-          hint={PROFILE_HINTS.display_name}
-          error={fields.display_name}
-          autoComplete="nickname"
-          {...bind('display_name')}
-        />
-        <FormField
-          id={fieldId('email')}
-          label="이메일"
-          requirement="required"
-          hint={PROFILE_HINTS.email}
-          error={fields.email}
-          inputMode="email"
-          autoComplete="email"
-          autoCapitalize="none"
-          spellCheck={false}
-          {...bind('email')}
-        />
-        <FormField
-          id={fieldId('phone')}
-          label="휴대전화"
-          requirement="optional"
-          hint={PROFILE_HINTS.phone}
-          error={fields.phone}
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel"
-          {...bind('phone')}
-        />
+        <ProfileFormFields fieldId={fieldId} bind={bind} errors={fields} />
         <div className="form-actions">
           <button type="submit" className="button" disabled={submitting}>
             저장

@@ -8,9 +8,9 @@ import { http, HttpResponse } from 'msw';
 import { expect } from 'vitest';
 import { AUTH_PATHS } from '../api/config';
 import type { BinSortKey, MenuNode } from '../api/types';
-import { mockResultSets, mockZoneAssignments, mockZones, type MockLatestRow } from '../mocks/dashboardData';
+import { mockResultSets, mockZones, type MockLatestRow } from '../mocks/dashboardData';
 import { mockDb } from '../mocks/db';
-import type { MockAccount } from '../mocks/fixtures';
+import { mockZoneAssignmentSeeds, type MockAccount } from '../mocks/fixtures';
 import { apiUrl, binsCallKey } from '../mocks/handlers';
 import { mockInspectionSeeds } from '../mocks/inspectionData';
 import { server } from '../mocks/server';
@@ -27,7 +27,7 @@ export function relaxBinsAsyncTimeout(): void {
   configure({ asyncUtilTimeout: BINS_ASYNC_TIMEOUT_MS });
 }
 
-export const USER01_ZONES = mockZoneAssignments['mock-user-0002'];
+export const USER01_ZONES = mockZoneAssignmentSeeds['mock-user-0002'];
 export const ALL_ZONES = mockZones.map((zone) => zone.zone_id);
 
 /** 시드: 다른 사용자의 처리 중 요청이 있는 금촌2동 수거함 */

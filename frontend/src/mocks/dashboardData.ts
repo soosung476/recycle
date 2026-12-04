@@ -264,10 +264,4 @@ export const mockResultSets: readonly MockResultSet[] = [
   }),
 ];
 
-/**
- * 사용자 계정(id)별 담당 구역. 목록에 없는 사용자는 담당 구역이 없다.
- * 관리자 역할은 담당 구역과 무관하게 전체를 본다.
- */
-export const mockZoneAssignments: Readonly<Record<string, readonly string[]>> = {
-  'mock-user-0002': ['PZ001', 'PZ002', 'PZ005'],
-};
+// 사용자 담당 구역은 목 서버 상태(db.ts, 시드는 fixtures.ts의 mockZoneAssignmentSeeds)에 있다(S5에서 배정을 바꾼다).

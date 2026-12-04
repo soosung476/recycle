@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DASHBOARD_PATHS } from '../api/config';
-import { mockBins, mockResultSets, mockZoneAssignments, mockZones } from './dashboardData';
+import { mockBins, mockResultSets, mockZones } from './dashboardData';
 import { mockDb } from './db';
-import { mockSuperAdmin, mockUser, mockUserWithoutZones } from './fixtures';
+import { mockSuperAdmin, mockUser, mockUserWithoutZones, mockZoneAssignmentSeeds } from './fixtures';
 import { apiUrl } from './handlers';
 
 async function post(path: string, body: unknown) {
@@ -96,8 +96,10 @@ describe('대시보드 목 원본 데이터(R-2)', () => {
   });
 
   it('담당 구역: mock-user01은 PZ001·PZ002·PZ005, mock-user02는 없음', () => {
-    expect(mockZoneAssignments[mockUser.user.id]).toEqual(['PZ001', 'PZ002', 'PZ005']);
-    expect(mockZoneAssignments[mockUserWithoutZones.user.id]).toBeUndefined();
+    expect(mockZoneAssignmentSeeds[mockUser.user.id]).toEqual(['PZ001', 'PZ002', 'PZ005']);
+    expect(mockZoneAssignmentSeeds[mockUserWithoutZones.user.id]).toBeUndefined();
+    expect(mockDb.zoneIdsOf(mockUser.user.id)).toEqual(['PZ001', 'PZ002', 'PZ005']);
+    expect(mockDb.zoneIdsOf(mockUserWithoutZones.user.id)).toEqual([]);
     expect(mockUserWithoutZones).toMatchObject({
       user: { login_id: 'mock-user02', role: 'user' },
       password: 'mock-user02-pass',

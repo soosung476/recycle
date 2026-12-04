@@ -1378,3 +1378,227 @@ th[aria-sort='descending'] .sort-button__icon {
     grid-template-columns: 1fr;
   }
 }
+
+/* ───── 관리자 회원 관리(S5) ───── */
+.page--members > .dashboard-card + .dashboard-card,
+.page--members > .form-success + .dashboard-card {
+  margin-top: 16px;
+}
+
+.table-note {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.page--member-detail {
+  max-width: 960px;
+}
+
+.page--member-detail > .card + .card,
+.page--member-detail > .card + .dashboard-notice,
+.page--member-detail > .dashboard-notice + .card,
+.page--member-detail > .member-readonly + .card {
+  margin-top: 16px;
+}
+
+.member-header {
+  justify-content: flex-start;
+}
+
+.member-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 0.875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.member-readonly p {
+  margin: 0;
+}
+
+.member-readonly p + p {
+  margin-top: 8px;
+}
+
+.account-action + .account-action,
+.account-action + .danger-zone {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-border);
+}
+
+.account-action h3,
+.danger-zone h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.account-action__lead {
+  margin: 0 0 12px;
+  font-size: 0.9375rem;
+  color: var(--color-muted);
+}
+
+.account-action__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.account-action__row .form-field {
+  margin: 0;
+  min-width: 200px;
+}
+
+/* 되돌릴 수 없는 조작(삭제): 경고색 테두리 영역 */
+.danger-zone {
+  margin-top: 20px;
+  padding: 16px;
+  border: 2px solid var(--color-warning);
+  border-radius: var(--radius);
+  background: #FFFBEB;
+}
+
+.button--danger {
+  border-color: var(--color-warning);
+  background: var(--color-warning);
+  color: #FFFFFF;
+}
+
+.button--danger:hover:not(:disabled) {
+  background: #92400E;
+}
+
+/* 화면 안 확인 단계(브라우저 대화상자를 쓰지 않는다) */
+.confirm-panel {
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+}
+
+.confirm-panel--danger {
+  border-color: var(--color-warning);
+  background: var(--color-surface);
+}
+
+.confirm-panel__title {
+  margin: 0 0 8px;
+  font-weight: 800;
+}
+
+.confirm-panel__body p {
+  margin: 0 0 12px;
+}
+
+/* 발급한 임시 비밀번호(한 번만 보인다) */
+.temporary-password {
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: var(--color-normal-bg);
+}
+
+.temporary-password__title {
+  margin: 0 0 8px;
+  font-weight: 800;
+}
+
+.temporary-password__value {
+  display: inline-block;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 1.25rem;
+  letter-spacing: 0.08em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.temporary-password__copy {
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+
+/* 담당 구역 */
+.zones-fieldset {
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.zones-fieldset legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+
+.zones-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px 16px;
+}
+
+.zones-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.zones-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.zones-form__count {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.zones-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zones-list li {
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg);
+}
+
+/* 변경 이력: 내용 칸은 줄바꿈을 허용한다. */
+.data-table td.history-table__detail {
+  white-space: normal;
+  min-width: 200px;
+}
+

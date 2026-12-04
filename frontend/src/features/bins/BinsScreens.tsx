@@ -1,5 +1,5 @@
-import { lazy, Suspense, useId } from 'react';
-import { DelayedSpinner } from '../../components/DelayedSpinner';
+import { lazy, Suspense } from 'react';
+import { ScreenLoading } from '../../components/ScreenLoading';
 import type { Area } from '../../routes/paths';
 import { BINS_MESSAGES } from './binsMessages';
 
@@ -10,19 +10,6 @@ const BinListPage = lazy(() =>
 const BinDetailPage = lazy(() =>
   import('./BinDetailPage').then((module) => ({ default: module.BinDetailPage })),
 );
-
-/** 화면 코드를 받는 동안: 제목은 바로 보이고, 오래 걸리면 스피너를 보인다. */
-function ScreenLoading({ title, label }: { title: string; label: string }) {
-  const titleId = useId();
-  return (
-    <section className="page page--dashboard" aria-labelledby={titleId}>
-      <div className="dashboard-header">
-        <h1 id={titleId}>{title}</h1>
-      </div>
-      <DelayedSpinner label={label} />
-    </section>
-  );
-}
 
 /** 수거함 목록 라우트 화면. 사용자(`/bins`)와 관리자(`/admin/bins`)가 영역만 바꿔 쓴다. */
 export function BinListScreen({ area }: { area: Area }) {

@@ -4,6 +4,11 @@ import { MyProfilePage } from '../features/account/MyProfilePage';
 import { PasswordChangePage } from '../features/account/PasswordChangePage';
 import { BinDetailScreen, BinListScreen } from '../features/bins/BinsScreens';
 import { DashboardScreen } from '../features/dashboard/DashboardScreen';
+import {
+  MemberCreateScreen,
+  MemberDetailScreen,
+  MemberListScreen,
+} from '../features/members/MembersScreens';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { UserHomePage } from '../pages/UserHomePage';
 import { AreaGuard, ChangeRequiredRoute, LoginRoute, MenuRoute, SignupRoute } from './guards';
@@ -12,6 +17,8 @@ import {
   ADMIN_DASHBOARD_PATH,
   ADMIN_HOME_PATH,
   ADMIN_LOGIN_PATH,
+  ADMIN_MEMBER_NEW_PATH,
+  ADMIN_MEMBERS_PATH,
   ADMIN_MENU_PATHS,
   ADMIN_PASSWORD_PATH,
   ADMIN_PROFILE_PATH,
@@ -31,6 +38,7 @@ const MENU_SCREENS: Partial<Record<string, ReactNode>> = {
   [ADMIN_DASHBOARD_PATH]: <DashboardScreen area="admin" />,
   [USER_BINS_PATH]: <BinListScreen area="user" />,
   [ADMIN_BINS_PATH]: <BinListScreen area="admin" />,
+  [ADMIN_MEMBERS_PATH]: <MemberListScreen />,
   [USER_PROFILE_PATH]: <MyProfilePage area="user" />,
   [USER_PASSWORD_PATH]: <PasswordChangePage area="user" />,
   [ADMIN_PROFILE_PATH]: <MyProfilePage area="admin" />,
@@ -54,6 +62,29 @@ function binDetailRoute(listPath: string, area: 'user' | 'admin'): RouteObject {
 }
 
 /**
+ * 회원 등록·상세(S5): 접근은 회원 관리 메뉴의 판정을 그대로 쓰고, 등록은 create 실행권도 본다.
+ * 정적 경로(`new`)가 경로 매개변수(`:memberId`)보다 먼저 맞는다.
+ */
+const memberRoutes: RouteObject[] = [
+  {
+    path: ADMIN_MEMBER_NEW_PATH,
+    element: (
+      <MenuRoute path={ADMIN_MEMBERS_PATH} action="create">
+        <MemberCreateScreen />
+      </MenuRoute>
+    ),
+  },
+  {
+    path: `${ADMIN_MEMBERS_PATH}/:memberId`,
+    element: (
+      <MenuRoute path={ADMIN_MEMBERS_PATH}>
+        <MemberDetailScreen />
+      </MenuRoute>
+    ),
+  },
+];
+
+/**
  * 사용자 영역은 `/`, 관리자 영역은 `/admin`(G1). 로그인 화면은 영역별로 따로 둔다(G2).
  * 회원 가입과 임시 비밀번호 변경은 메뉴가 아닌 공개·특수 경로다.
  * 브라우저는 createBrowserRouter, 테스트는 createMemoryRouter로 같은 라우트를 쓴다.
@@ -70,6 +101,7 @@ export const appRoutes: RouteObject[] = [
       { index: true, element: <Navigate to={ADMIN_HOME_PATH} replace /> },
       ...ADMIN_MENU_PATHS.map(menuRoute),
       binDetailRoute(ADMIN_BINS_PATH, 'admin'),
+      ...memberRoutes,
       { path: '*', element: <NotFoundPage /> },
     ],
   },

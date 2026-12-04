@@ -3,9 +3,10 @@
  * 글자 수는 앞뒤 공백을 뺀 값의 코드 포인트로 센다(이모지·한글 조합 문자도 1자씩).
  */
 import type { BinPageSize } from '../../api/types';
+import { PAGE_SIZE_OPTIONS } from '../../lib/pagination';
 
-/** 한 페이지 행 수로 고를 수 있는 값(U7) */
-export const BIN_PAGE_SIZES: readonly BinPageSize[] = [10, 20, 50];
+/** 한 페이지 행 수로 고를 수 있는 값(U7). 목록 화면 공통 값과 같다. */
+export const BIN_PAGE_SIZES: readonly BinPageSize[] = PAGE_SIZE_OPTIONS;
 
 export const KEYWORD_MAX_LENGTH = 50;
 export const REASON_MAX_LENGTH = 500;

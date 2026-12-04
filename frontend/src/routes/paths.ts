@@ -18,6 +18,12 @@ export const ADMIN_DASHBOARD_PATH = ADMIN_HOME_PATH;
 /** 수거함 목록(S4). 상세는 `<목록 경로>/:binId`이고 접근 판정은 목록 메뉴를 따른다. */
 export const USER_BINS_PATH = '/bins';
 export const ADMIN_BINS_PATH = '/admin/bins';
+/**
+ * 회원 관리(관리자, S5). 등록은 `/admin/members/new`, 상세는 `/admin/members/:memberId`이고
+ * 접근 판정은 회원 관리 메뉴를 따른다(등록은 create 실행권도 본다).
+ */
+export const ADMIN_MEMBERS_PATH = '/admin/members';
+export const ADMIN_MEMBER_NEW_PATH = '/admin/members/new';
 /** 조치 요청 관리(관리자, S9 화면 예정) */
 export const ADMIN_REQUESTS_PATH = '/admin/requests';
 
@@ -42,7 +48,7 @@ export const ADMIN_MENU_PATHS = [
   ADMIN_REQUESTS_PATH,
   '/admin/results',
   '/admin/raw-data',
-  '/admin/members',
+  ADMIN_MEMBERS_PATH,
   '/admin/permissions',
   ADMIN_PROFILE_PATH,
   ADMIN_PASSWORD_PATH,
@@ -80,6 +86,11 @@ export function binsPathFor(area: Area): string {
 /** 수거함 상세 경로. ID는 경로 조각으로 인코딩한다. */
 export function binDetailPathFor(area: Area, binId: string): string {
   return `${binsPathFor(area)}/${encodeURIComponent(binId)}`;
+}
+
+/** 회원 상세 경로. ID는 경로 조각으로 인코딩한다. */
+export function memberDetailPath(memberId: string): string {
+  return `${ADMIN_MEMBERS_PATH}/${encodeURIComponent(memberId)}`;
 }
 
 /** 권한 메뉴(상위·하위)에서 경로가 같은 메뉴를 찾는다. */

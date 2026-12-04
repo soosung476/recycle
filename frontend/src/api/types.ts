@@ -264,8 +264,11 @@ export interface BinSort {
   direction: SortDirection;
 }
 
+/** 목록 화면의 한 페이지 행 수(U7). 수거함·회원 목록이 같은 값을 쓴다. */
+export type PageSize = 10 | 20 | 50;
+
 /** 한 페이지 행 수(U7) */
-export type BinPageSize = 10 | 20 | 50;
+export type BinPageSize = PageSize;
 
 /** POST .../bins/list 본문 */
 export interface BinListRequest {
@@ -400,6 +403,170 @@ export interface CreateInspectionRequest {
   bin_id: string;
   /** 앞뒤 공백을 뺀 값(1~500자, 코드 포인트) */
   reason: string;
+}
+
+/* ───────────── 관리자 회원 관리(S5) ─────────────
+ * `/api/v1/admin/members/*`(회원 관리 메뉴 admin_members)와 `/api/v1/admin/zones`. 관리자 3역할만 쓰고 user는 403이다.
+ * 조회 조건은 POST 본문으로 보낸다(F3). 목록 항목의 이메일·휴대전화는 가린 값, 상세는 전체 값이다(O2).
+ */
+
+/** 목록 응답의 공통 형태 `{items, total, page, size}` */
+export interface PageResponse<T> {
+  items: T[];
+  /** 조건에 맞는 전체 행 수 */
+  total: number;
+  /** 요청한 쪽(서버는 보정하지 않는다. 넘으면 items가 빈 배열) */
+  page: number;
+  size: number;
+}
+
+/** POST /api/v1/admin/members/search 본문. 조건은 함께(AND) 적용한다. */
+export interface AdminMemberSearchRequest {
+  /** 앞뒤 공백을 뺀 값(100자 이하). null이면 조건 없음. 아이디·표시 이름 부분 일치, 대소문자 무시 */
+  keyword: string | null;
+  role: Role | null;
+  status: AccountStatus | null;
+  /** 1부터 */
+  page: number;
+  size: number;
+}
+
+/** 회원 목록 항목. 이메일·휴대전화는 서버가 가린 값이다. */
+export interface AdminMemberItem {
+  id: string;
+  login_id: string;
+  display_name: string;
+  /** 가린 이메일(예: al***@example.com) */
+  email: string;
+  /** 가린 휴대전화(예: 010****5678). 없으면 null */
+  phone: string | null;
+  role: Role;
+  status: AccountStatus;
+  registered_via: RegisteredVia;
+  /** 가입일. KST `YYYY-MM-DD HH:mm:ss` */
+  created_at: string;
+  /** 요청자가 이 회원을 바꿀 수 있는지(회원 역할이 요청자 역할보다 낮음) */
+  manageable: boolean;
+}
+
+/** 회원 상세(이메일·휴대전화 전체 값). 등록·수정·상태·역할 변경 응답도 이 형태다. */
+export interface AdminMemberDetail {
+  id: string;
+  login_id: string;
+  display_name: string;
+  email: string;
+  /** 숫자만. 없으면 null */
+  phone: string | null;
+  role: Role;
+  status: AccountStatus;
+  registered_via: RegisteredVia;
+  /** 가입일. KST `YYYY-MM-DD HH:mm:ss` */
+  created_at: string;
+  /** 마지막 변경 시각. KST `YYYY-MM-DD HH:mm:ss` */
+  updated_at: string;
+  must_change_password: boolean;
+  /** 지금 로그인 잠금(연속 실패) 상태인지 */
+  locked: boolean;
+  manageable: boolean;
+}
+
+/** POST /api/v1/admin/members(신규 등록) 본문. 가입과 같은 항목·정규화다. */
+export type AdminCreateMemberRequest = SignupRequest;
+
+/** PATCH /api/v1/admin/members/{id}. 보낸 항목만 바꾼다. phone이 null이면 삭제한다. */
+export interface AdminUpdateMemberRequest {
+  display_name?: string;
+  email?: string;
+  phone?: string | null;
+}
+
+/** PUT /api/v1/admin/members/{id}/status */
+export interface AdminMemberStatusRequest {
+  status: AccountStatus;
+}
+
+/** PUT /api/v1/admin/members/{id}/role. super_admin은 줄 수 없다(400 ROLE_NOT_ASSIGNABLE). */
+export interface AdminMemberRoleRequest {
+  role: Role;
+}
+
+/** POST /api/v1/admin/members/{id}/temporary-password 응답. 한 번만 보여 준다(A15). */
+export interface TemporaryPasswordResponse {
+  temporary_password: string;
+}
+
+export type MemberHistoryAction =
+  | 'signup'
+  | 'create_super_admin'
+  | 'update_profile'
+  | 'change_password'
+  | 'change_temporary_password'
+  | 'admin_create'
+  | 'admin_update_profile'
+  | 'activate'
+  | 'deactivate'
+  | 'change_role'
+  | 'delete'
+  | 'issue_temporary_password'
+  | 'assign_zones';
+
+/** 바뀐 항목 이름(값은 없다) */
+export type MemberChangedField =
+  | 'display_name'
+  | 'email'
+  | 'phone'
+  | 'status'
+  | 'role'
+  | 'password'
+  | 'zones';
+
+/** POST /api/v1/admin/members/{id}/history 본문 */
+export interface MemberHistoryRequest {
+  page: number;
+  size: number;
+}
+
+/** 회원 이력 한 건(최신순). 이메일·휴대전화·비밀번호 값은 없다. */
+export interface MemberHistoryItem {
+  id: string;
+  action: MemberHistoryAction;
+  changed_fields: string[];
+  /** 역할 변경의 이전 역할(그 밖에는 null) */
+  previous_role: Role | null;
+  /** 역할 변경의 새 역할(그 밖에는 null) */
+  new_role: Role | null;
+  /** 담당 구역 배정에서 추가한 zone_id(그 밖에는 빈 배열) */
+  added_zone_ids: string[];
+  /** 담당 구역 배정에서 해제한 zone_id(그 밖에는 빈 배열) */
+  removed_zone_ids: string[];
+  /** 작업자 아이디(콘솔 시드는 null) */
+  changed_by_login_id: string | null;
+  changed_by_display_name: string | null;
+  /** KST `YYYY-MM-DD HH:mm:ss` */
+  changed_at: string;
+}
+
+/** GET /api/v1/admin/zones 항목 */
+export interface ZoneItem {
+  zone_id: string;
+  zone_name: string;
+  /** 그 구역의 수거함 수 */
+  bin_count: number;
+}
+
+/** GET /api/v1/admin/zones(관리자 3역할, zone_id 순) */
+export interface ZoneListResponse {
+  zones: ZoneItem[];
+}
+
+/** GET·PUT /api/v1/admin/members/{id}/zones 응답(zone_id 순) */
+export interface MemberZonesResponse {
+  zones: DashboardZone[];
+}
+
+/** PUT /api/v1/admin/members/{id}/zones 본문(전체 교체, 빈 배열이면 모두 해제) */
+export interface AssignZonesRequest {
+  zone_ids: string[];
 }
 
 /** 서버 오류 본문 */

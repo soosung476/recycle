@@ -62,3 +62,20 @@ export const BIN_PATHS = {
 
 /** 점검 요청 등록(사용자 영역, 수거함 메뉴 create) */
 export const INSPECTION_REQUESTS_PATH = '/api/v1/bins/inspection-requests';
+
+const adminMemberPath = (memberId: string) => `/api/v1/admin/members/${encodeURIComponent(memberId)}`;
+
+/** 관리자 회원 관리 API(S5, 회원 관리 메뉴 admin_members). 회원 ID는 경로 조각으로 인코딩한다. */
+export const ADMIN_MEMBER_PATHS = {
+  search: '/api/v1/admin/members/search',
+  create: '/api/v1/admin/members',
+  detail: adminMemberPath,
+  status: (memberId: string) => `${adminMemberPath(memberId)}/status`,
+  role: (memberId: string) => `${adminMemberPath(memberId)}/role`,
+  temporaryPassword: (memberId: string) => `${adminMemberPath(memberId)}/temporary-password`,
+  history: (memberId: string) => `${adminMemberPath(memberId)}/history`,
+  zones: (memberId: string) => `${adminMemberPath(memberId)}/zones`,
+} as const;
+
+/** 구역 목록(관리자 3역할, 메뉴 권한 불필요) */
+export const ADMIN_ZONES_PATH = '/api/v1/admin/zones';

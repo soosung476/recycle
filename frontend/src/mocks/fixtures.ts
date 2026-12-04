@@ -20,6 +20,12 @@ export interface MockAccountProfile {
   /** KST `YYYY-MM-DD HH:mm:ss` */
   created_at: string;
   registered_via: RegisteredVia;
+  /** 마지막 변경 시각(KST). 없으면 가입일과 같다. */
+  updated_at?: string;
+  /** 지금 로그인 잠금(연속 실패) 상태인지. 없으면 false */
+  locked?: boolean;
+  /** 소프트 삭제 시각(KST, E2·K5). 없거나 null이면 삭제되지 않은 계정 */
+  deleted_at?: string | null;
 }
 
 export interface MockAccount {
@@ -140,6 +146,83 @@ export const mockMidAdmin: MockAccount = {
   },
 };
 
+/** 회원 목록 페이지 이동 시험용 사용자 회원(S5)의 비밀번호 */
+export const MOCK_MEMBER_PASSWORD = 'mock-member-pass';
+export const MOCK_MEMBER_COUNT = 20;
+
+/** 가입일(KST). 2026-11에 흩어 두고, 19·20번은 같은 시각이다(같으면 아이디 오름차순 확인용). */
+const MEMBER_CREATED_AT: readonly string[] = [
+  '2026-11-01 10:00:00',
+  '2026-11-02 11:20:00',
+  '2026-11-03 09:40:00',
+  '2026-11-05 14:00:00',
+  '2026-11-06 10:30:00',
+  '2026-11-08 16:10:00',
+  '2026-11-09 09:00:00',
+  '2026-11-11 13:30:00',
+  '2026-11-12 10:00:00',
+  '2026-11-14 15:00:00',
+  '2026-11-15 09:20:00',
+  '2026-11-17 11:00:00',
+  '2026-11-18 17:45:00',
+  '2026-11-20 10:10:00',
+  '2026-11-21 08:30:00',
+  '2026-11-23 12:00:00',
+  '2026-11-24 09:50:00',
+  '2026-11-26 15:30:00',
+  '2026-11-30 09:00:00',
+  '2026-11-30 09:00:00',
+];
+
+/** 비활성 회원 번호 */
+export const MOCK_INACTIVE_MEMBER_NUMBERS: readonly number[] = [4, 13];
+/** 로그인 잠금 상태 회원 번호 */
+export const MOCK_LOCKED_MEMBER_NUMBER = 5;
+/** 휴대전화가 10자리인 회원 번호 */
+export const MOCK_TEN_DIGIT_PHONE_MEMBER_NUMBER = 7;
+/** 이력이 11건 이상인 회원 번호(이력 페이지 이동 시험용) */
+export const MOCK_LONG_HISTORY_MEMBER_NUMBER = 3;
+
+function memberPhone(number: number): string | null {
+  if (number === MOCK_TEN_DIGIT_PHONE_MEMBER_NUMBER) return '0311234567';
+  return number % 2 === 1 ? `0109000${String(number).padStart(4, '0')}` : null;
+}
+
+/** 번호(1~20) → `mock-memberNN` 사용자. 홀수는 직접 가입, 짝수는 관리자 등록이다. */
+function memberSeed(number: number): MockAccount {
+  const nn = String(number).padStart(2, '0');
+  return {
+    user: {
+      id: `mock-user-${String(100 + number).padStart(4, '0')}`,
+      login_id: `mock-member${nn}`,
+      display_name: `목업 회원 ${nn}`,
+      role: 'user',
+      must_change_password: false,
+    },
+    password: MOCK_MEMBER_PASSWORD,
+    profile: {
+      email: `member${nn}@mock.example`,
+      phone: memberPhone(number),
+      status: MOCK_INACTIVE_MEMBER_NUMBERS.includes(number) ? 'inactive' : 'active',
+      created_at: MEMBER_CREATED_AT[number - 1],
+      registered_via: number % 2 === 1 ? 'self' : 'admin',
+      locked: number === MOCK_LOCKED_MEMBER_NUMBER,
+    },
+  };
+}
+
+/** 페이지 이동 시험용 사용자 회원 20명(`mock-member01`~`mock-member20`, S5) */
+export const mockMembers: readonly MockAccount[] = Array.from({ length: MOCK_MEMBER_COUNT }, (_unused, index) =>
+  memberSeed(index + 1),
+);
+
+/** 번호(1~20)의 시험용 회원 */
+export function mockMember(number: number): MockAccount {
+  const member = mockMembers[number - 1];
+  if (!member) throw new Error(`없는 목 회원 번호입니다: ${number}`);
+  return member;
+}
+
 export const mockAccounts: readonly MockAccount[] = [
   mockSuperAdmin,
   mockUser,
@@ -147,7 +230,16 @@ export const mockAccounts: readonly MockAccount[] = [
   mockAdmin,
   mockUserWithoutZones,
   mockMidAdmin,
+  ...mockMembers,
 ];
+
+/**
+ * 사용자 계정(id)별 처음 담당 구역(K6). 목 서버(db.ts)가 복사해 메모리에서 바꾸고 reset()으로 되돌린다.
+ * 목록에 없는 사용자는 담당 구역이 없다. 관리자 역할은 담당 구역과 무관하게 전체를 본다.
+ */
+export const mockZoneAssignmentSeeds: Readonly<Record<string, readonly string[]>> = {
+  [mockUser.user.id]: ['PZ001', 'PZ002', 'PZ005'],
+};
 
 function leaf(key: string, name: string, path: string, actions: MenuAction[]): MenuNode {
   return { key, name, path, children: [], actions };
