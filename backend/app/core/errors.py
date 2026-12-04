@@ -81,6 +81,8 @@ class ErrorCode(StrEnum):
     INSPECTION_REQUEST_OPEN = "INSPECTION_REQUEST_OPEN"
     # 관리자 조치 요청 관리(스토리 ⑧)
     INSPECTION_REQUEST_NOT_FOUND = "INSPECTION_REQUEST_NOT_FOUND"
+    INSPECTION_VERSION_CONFLICT = "INSPECTION_VERSION_CONFLICT"
+    INSPECTION_INVALID_TRANSITION = "INSPECTION_INVALID_TRANSITION"
 
 
 @dataclass(frozen=True)
@@ -184,6 +186,14 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
     ),
     # 관리자 조치 요청 상세: 없는 요청 ID
     ErrorCode.INSPECTION_REQUEST_NOT_FOUND: ErrorSpec(404, "점검 요청을 찾을 수 없습니다."),
+    # 관리자 상태 변경: 조회한 version이 DB와 다름(다른 관리자가 먼저 바꿈, B6). 본문에 `current`
+    ErrorCode.INSPECTION_VERSION_CONFLICT: ErrorSpec(
+        409, "다른 관리자가 먼저 요청을 처리했습니다. 현재 상태를 확인한 뒤 다시 시도하세요."
+    ),
+    # 관리자 상태 변경: 허용되지 않는 전환(received -> reviewing -> done|on_hold만), `current`
+    ErrorCode.INSPECTION_INVALID_TRANSITION: ErrorSpec(
+        409, "현재 상태에서 바꿀 수 없는 상태입니다."
+    ),
 }
 
 
@@ -248,6 +258,7 @@ class AppError(Exception):
         field: str | None = None,
         row: int | None = None,
         headers: dict[str, str] | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         self.code = code or self.default_code
         expected = ERROR_CATALOG[self.default_code].status
@@ -259,6 +270,9 @@ class AppError(Exception):
         self.field = field
         self.row = row
         self.headers = headers
+        # 오류 본문에 더할 항목(예: 점검 요청 상태 변경 409의 `current`). 그 API가 OpenAPI에
+        # 전용 응답 스키마로 문서화한다. 대부분의 오류는 None이고 본문은 `ErrorResponse` 그대로다.
+        self.extra = extra
         super().__init__(self.message)
 
     @property
@@ -381,6 +395,11 @@ async def _request_validation_handler(_: Request, exc: Exception) -> JSONRespons
 
 async def _app_error_handler(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)
+    if exc.extra:
+        content = error_body(exc.code, exc.message, field=exc.field, row=exc.row)
+        return JSONResponse(
+            status_code=exc.status_code, content={**content, **exc.extra}, headers=exc.headers
+        )
     return error_response(exc.code, exc.message, field=exc.field, row=exc.row, headers=exc.headers)
 
 

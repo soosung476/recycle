@@ -1,18 +1,19 @@
 """관리자 조치 요청 관리 API(`/api/v1/admin/requests`, 명세 '관리자 요청 처리와 권한 이력',
-스토리 ⑧-1).
+스토리 ⑧-1 목록·상세, ⑧-2 상태 변경).
 
 `app.api`가 관리자 3역할 전용 라우터(`require_admin_role`, `USER`는 403) 아래에 붙인다. 각 API는
-메뉴 `admin_requests` read 실행권을 매 요청 DB에서 읽어 검사한다(K10). 관리자는 담당 구역 제한
-없이 전체 요청을 본다.
+메뉴 `admin_requests`의 실행권(조회 read, 상태 변경 status)을 매 요청 DB에서 읽어 검사한다(K10).
+관리자는 담당 구역 제한 없이 전체 요청을 본다.
 
-API: 목록 `POST /list`, 상세 `GET /{request_id}`. 상태 변경은 다음 스토리 ⑧-2이다.
+API: 목록 `POST /list`, 상세 `GET /{request_id}`, 상태 변경 `PUT /{request_id}/status`.
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path
 
+from app.core.clock import ClockDep
 from app.core.db import DbSession
 from app.core.errors import error_responses
 from app.core.pagination import Page
@@ -21,6 +22,8 @@ from app.inspections.admin_schemas import (
     AdminInspectionRequestDetail,
     AdminInspectionRequestItem,
     AdminInspectionRequestListRequest,
+    AdminInspectionStatusChange,
+    InspectionRequestConflictResponse,
 )
 from app.members.models import Member
 from app.permissions.catalog import Action, MenuKey
@@ -30,6 +33,9 @@ from app.zones.service import get_zone_scope
 router = APIRouter(prefix="/requests", tags=["admin-requests"])
 
 CanRead = Annotated[Member, Depends(require_permission(MenuKey.ADMIN_REQUESTS, Action.READ))]
+CanChangeStatus = Annotated[
+    Member, Depends(require_permission(MenuKey.ADMIN_REQUESTS, Action.STATUS))
+]
 RequestIdPath = Annotated[
     uuid.UUID,
     Path(
@@ -78,3 +84,48 @@ def read_request_detail(
     request_id: RequestIdPath, member: CanRead, db: DbSession
 ) -> AdminInspectionRequestDetail:
     return service.request_detail(db, get_zone_scope(db, member), request_id)
+
+
+STATUS_CHANGE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **error_responses(400, 401, 403, 404),
+    409: {
+        "model": InspectionRequestConflictResponse,
+        "description": "version 불일치(`INSPECTION_VERSION_CONFLICT`) 또는 허용되지 않는 전환"
+        "(`INSPECTION_INVALID_TRANSITION`). `current`는 판정 시점 DB의 현재 요청",
+    },
+}
+
+
+@router.put(
+    "/{request_id}/status",
+    response_model=AdminInspectionRequestDetail,
+    summary="조치 요청 상태 변경(결과·사유·처리자 기록, version 검사)",
+    description=(
+        "허용 전환은 received -> reviewing, reviewing -> done|on_hold뿐이다(done·on_hold는 마지막 "
+        "상태). done·on_hold에는 result(collection_needed·site_check_needed·on_hold 중 아무거나)와 "
+        "result_reason(앞뒤 공백 제거 후 1~500자)이 필수, reviewing에는 둘 다 null이다. 성공하면 "
+        "version이 1 오르고 processed_by = 작업 관리자, processed_at = 지금으로 기록하며 이력"
+        "(STATUS_CHANGE)을 남기고 바뀐 뒤의 상세를 준다. 판정 순서: 입력 오류 400 "
+        "`VALIDATION_ERROR`(field status·result·result_reason·version·request_id, 알 수 없는 "
+        "필드) -> 없는 요청 404 `INSPECTION_REQUEST_NOT_FOUND` -> 본문 version이 DB와 다르면 409 "
+        "`INSPECTION_VERSION_CONFLICT` -> 허용되지 않는 전환 409 `INSPECTION_INVALID_TRANSITION`. "
+        "두 409 본문은 {code, message, current}이고 current는 DB의 현재 요청(목록 행 형태)이다. "
+        "오류면 아무것도 바뀌지 않는다. done·on_hold가 되면 같은 수거함에 새 요청을 등록할 수 있다."
+    ),
+    responses=STATUS_CHANGE_RESPONSES,
+)
+def change_request_status(
+    request_id: RequestIdPath,
+    body: AdminInspectionStatusChange,
+    member: CanChangeStatus,
+    db: DbSession,
+    clock: ClockDep,
+) -> AdminInspectionRequestDetail:
+    return service.change_status(
+        db,
+        scope=get_zone_scope(db, member),
+        request_id=request_id,
+        actor_id=member.id,
+        body=body,
+        now=clock(),
+    )

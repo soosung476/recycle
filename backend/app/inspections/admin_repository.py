@@ -1,7 +1,7 @@
-"""관리자 조치 요청 조회 저장소(스토리 ⑧-1).
+"""관리자 조치 요청 저장소(스토리 ⑧-1 조회, ⑧-2 상태 변경).
 
 요청 행에 수거함 기준 정보(raw_bins: bin_name·zone_name)와 요청자·처리자 회원(소프트 삭제 포함)을
-붙여 읽는다. 관리자는 담당 구역 제한 없이 전체 요청을 본다.
+붙여 읽는다. 관리자는 담당 구역 제한 없이 전체 요청을 본다. 상태 변경은 요청 행을 잠가 읽는다.
 """
 
 import uuid
@@ -127,3 +127,18 @@ def request_history(db: Session, request_id: uuid.UUID) -> list[HistoryRow]:
         HistoryRow(history=history, actor=MemberInfo(mid, login_id, name))
         for history, mid, login_id, name in db.execute(query).all()
     ]
+
+
+def lock_request(db: Session, request_id: uuid.UUID) -> InspectionRequest | None:
+    """요청 행을 잠그고(`SELECT … FOR UPDATE`) 최신 커밋 값으로 돌려준다. 없으면 None."""
+    query = (
+        select(R)
+        .where(R.id == request_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return db.scalar(query)
+
+
+def add_history(db: Session, history: InspectionRequestHistory) -> None:
+    db.add(history)

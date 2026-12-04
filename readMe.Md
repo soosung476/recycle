@@ -398,18 +398,19 @@ KPI 1(수거함 수, 최신 상태)과 KPI 2(관측 건수, 기간 내 전체)�
 - **detail** `{period_start, bin_id}` -> `{period_start, period_end, bin: {bin_id, bin_name, zone_id, zone_name, bin_type, threshold_pct}(raw_bins), latest: null|{fill_pct, excess_pct, is_over_threshold, measured_at, last_collected_at}, files, points, inspection: {has_open_request, my_requests}}`. `latest`는 그 기간 현재 최신 상태 행이 없으면 null(미확인 수거함은 객체 안 값이 null), `files`·`points`(대시보드 bin-hourly와 같음)는 현재 결과가 없으면 `[]`입니다. `my_requests`는 요청자 본인의 그 수거함 요청(최신순, 관리자 경로는 `[]`). raw_bins에 없거나 범위 밖이면 404 `BIN_NOT_FOUND`(두 경우 같은 응답)입니다.
 - **점검 요청 등록**(R6·R7) `{bin_id, reason}` -> 201 `{request_id, bin_id, reason, status: "received", result: null, result_reason: null, created_at, processed_at: null}`. `reason`은 앞뒤 공백 제거 후 1~500자(아니면 400 `field: reason`), `bin_id`가 raw_bins에 없거나 담당 구역 밖이면 400 `field: bin_id`. 같은 수거함에 누구의 것이든 **처리 중**(`received`·`reviewing`) 요청이 있으면 409 `INSPECTION_REQUEST_OPEN`(수거함당 1건)입니다. 등록은 이력(`inspection_request_history`, 작업 `CREATE`)에 남고 알림은 보내지 않습니다.
   - 동시 요청: 새 트랜잭션의 첫 문장으로 raw_bins의 그 수거함 행을 잠그고(`FOR UPDATE`, 잠금 충돌은 `retry_on_conflict`로 다시 시도) 처리 중 요청을 조회합니다. 마지막 방어선으로 처리 중일 때만 bin_id 값을 갖는 생성 열 `open_bin_id`의 고유 제약이 처리 중 요청 2건을 DB에서 막습니다(위반도 409).
-  - 테이블(`0007`): `inspection_requests`(bin_id, 요청 당시 zone_id, 요청자, reason, status `received|reviewing|done|on_hold`, result `collection_needed|site_check_needed|on_hold|NULL`, result_reason, version(1부터, 관리자 처리의 동시 수정 검사용), created_at·updated_at, processed_by·processed_at). 상태·결과는 문자열 열입니다. 관리자의 요청 처리(상태 변경·결과 입력)는 다음 단계입니다.
+  - 테이블(`0007`): `inspection_requests`(bin_id, 요청 당시 zone_id, 요청자, reason, status `received|reviewing|done|on_hold`, result `collection_needed|site_check_needed|on_hold|NULL`, result_reason, version(1부터, 관리자 처리의 동시 수정 검사용), created_at·updated_at, processed_by·processed_at). 상태·결과는 문자열 열입니다. 관리자의 요청 처리(상태 변경·결과 입력)는 아래 [조치 요청 관리](#조치-요청-관리)의 상태 변경 API입니다. 완료·보류가 되면 처리 중이 아니므로 같은 수거함에 새 요청을 등록할 수 있습니다.
 
 **샘플 파일로 확인**: 11/28 관리자 list는 `counts` `{recommended: 10, all: 108, unknown: 12}`이고, all 탭 status over 10·normal 98입니다.
 
 ### 조치 요청 관리
 
-관리자가 사용자의 수거 점검 요청을 상태·수거함으로 검색하고, 요청 수거함의 기준 정보·최근 측정 상태·처리 이력을 확인합니다(명세 '관리자 요청 처리와 권한 이력', 7.4절 R4, 8절). 관리자는 담당 구역 제한 없이 **전체** 요청을 봅니다. 권한은 매 요청 DB에서 읽습니다(K10).
+관리자가 사용자의 수거 점검 요청을 상태·수거함으로 검색하고, 요청 수거함의 기준 정보·최근 측정 상태·처리 이력을 확인하며, 요청을 접수 -> 검토 중 -> 완료 또는 보류로 바꾸고 처리 결과·사유·처리자·시각을 기록합니다(명세 '관리자 요청 처리와 권한 이력', 7.4절 R4, 8절). 관리자는 담당 구역 제한 없이 **전체** 요청을 봅니다. 권한은 매 요청 DB에서 읽습니다(K10).
 
 | API | 권한 | 설명 |
 |---|---|---|
 | `POST /api/v1/admin/requests/list` | 관리자 3역할, admin_requests read | 요청 목록(아래). `user`는 403, 미인증 401 |
 | `GET /api/v1/admin/requests/{request_id}` | 관리자 3역할, admin_requests read | 요청 상세(아래) |
+| `PUT /api/v1/admin/requests/{request_id}/status` | 관리자 3역할, admin_requests status | 상태 변경(아래). `user`는 403, 미인증 401 |
 
 - **list** `{status: "received"|"reviewing"|"done"|"on_hold"|null, keyword: string|null, page, size}` -> `{items, total, page, size}`. `status` null이면 전체입니다. `keyword`는 앞뒤 공백 제거 후 빈 값이면 조건 없음, 50자 이하이고 요청 대상 수거함의 bin_id·bin_name 부분 일치(대소문자 무시, `%`·`_`는 문자 그대로, 수거함 목록과 같은 조건)입니다. 정렬은 **created_at desc -> request id desc로 고정**, `page` 1~100000·`size` 1~100(기본 1·20, 공통 목록 계약)입니다.
   - 행 `{request_id, bin_id, bin_name, zone_id, zone_name, reason, status, result, result_reason, requester: {member_id, login_id, display_name}, created_at, updated_at, processed_by: null|{member_id, login_id, display_name}, processed_at, version}`. `zone_id`는 요청 당시 구역, `bin_name`·`zone_name`은 raw_bins 값입니다. 처리 전에는 `result`·`result_reason`·`processed_by`·`processed_at`이 null입니다. 요청자·처리자가 삭제된(소프트 삭제) 회원이어도 값을 그대로 보여 줍니다. `version`은 상태 변경 때 보낼 동시 수정 검사 값입니다.
@@ -418,7 +419,14 @@ KPI 1(수거함 수, 최신 상태)과 KPI 2(관측 건수, 기간 내 전체)�
   - `latest`는 **가장 최근에 반영한 기간**(대시보드 filters의 `default_period_start`와 같은 규칙: `applied_at`이 가장 늦은 기간)의 현재 결과에서 그 수거함 최신 상태 행입니다. 현재 결과가 없거나 그 기간 결과에 수거함 행이 없으면 null, 미확인 수거함은 객체 안 `fill_pct`·`excess_pct`·`is_over_threshold`가 null입니다(`excess_pct = fill_pct − threshold_pct`, 수치는 JSON 숫자).
   - `history`는 요청 이력(`inspection_request_history`)을 오래된 것부터(created_at asc -> id asc) 주고, 사용자 등록(`CREATE`) 행을 포함합니다.
   - `request_id`가 UUID 형식이 아니면 400 `VALIDATION_ERROR`(`field: request_id`), 없으면 404 `INSPECTION_REQUEST_NOT_FOUND`입니다.
-- 다음 단계(⑧-2): 상태 변경(접수·검토 중·처리 완료·보류, 결과·사유 입력, `version` 불일치 409, 처리자 기록, 이력)입니다.
+- **상태 변경** `PUT /{request_id}/status` `{status: "reviewing"|"done"|"on_hold", result: "collection_needed"|"site_check_needed"|"on_hold"|null, result_reason: string|null, version: integer}` -> 200 바뀐 뒤의 **상세**(위 detail과 같은 형태, `history`에 새 행 포함). 권한은 메뉴 `admin_requests`의 **status** 실행권입니다(관리자 3역할 기본 부여, 회수하면 상태 변경만 403이고 list·detail(read)은 그대로, 매 요청 DB, K10).
+  - **전환표**(`app/inspections/constants.py`의 `ALLOWED_TRANSITIONS`): `received -> reviewing`, `reviewing -> done`, `reviewing -> on_hold`만 허용합니다. `done`·`on_hold`는 마지막 상태입니다. 그 밖(같은 상태로, received에서 바로 done·on_hold, done·on_hold에서 어디로든)은 409 `INSPECTION_INVALID_TRANSITION`입니다.
+  - **결과·사유**: `done`·`on_hold`에는 `result`(상태와 독립 항목, 세 값 중 아무거나)와 `result_reason`(앞뒤 공백 제거 후 1~500자, 공백 제거값을 저장)이 필수이고, `reviewing`에는 둘 다 null(또는 생략)이어야 합니다.
+  - **입력 오류**는 400 `VALIDATION_ERROR`와 `field`: `status`(세 값 밖, `received` 포함, 누락), `version`(누락·1 미만·정수 아님), `result`(done·on_hold에 없음, reviewing에 보냄, 허용 밖 값), `result_reason`(done·on_hold에 없음·공백뿐·501자 이상, reviewing에 보냄), 알 수 없는 필드, `request_id`(UUID 형식 아님). 없는 요청은 404 `INSPECTION_REQUEST_NOT_FOUND`입니다.
+  - **판정 순서**: 본문·path 400 -> 404 -> 본문 `version`이 DB와 다르면 409 `INSPECTION_VERSION_CONFLICT` -> 허용되지 않는 전환 409 `INSPECTION_INVALID_TRANSITION`. 두 409의 본문은 `{code, message, current}`이고 `current`는 판정 시점 DB의 현재 요청(목록 행 형태: status·result·result_reason·processed_by·processed_at·version 등)입니다(OpenAPI 스키마 `InspectionRequestConflictResponse`). 다른 모든 오류 본문은 공통 `ErrorResponse` 그대로입니다. 오류면 DB는 바뀌지 않습니다.
+  - **기록**: 성공하면 한 트랜잭션에서 status·result·result_reason(reviewing이면 둘 다 null)을 바꾸고 `version`을 1 올리며 `updated_at`·`processed_at` = 지금, `processed_by` = 작업 관리자로 씁니다(바꿀 때마다 갱신). 같은 트랜잭션에서 이력(`inspection_request_history`, 작업 `STATUS_CHANGE`, from/to 상태·result·reason(= result_reason, reviewing은 null)·변경 뒤 version·작업자·시각)을 남깁니다.
+  - **동시성**: 권한 검사용 조회 트랜잭션을 끝내고 새 트랜잭션의 첫 문장으로 요청 행을 잠근(`SELECT … FOR UPDATE`) 뒤 version·전환을 판정하고 씁니다(잠금 충돌은 `retry_on_conflict`로 처음부터 다시). 같은 version으로 두 관리자가 동시에 바꾸면 정확히 하나만 200이고, 다른 하나는 409 `INSPECTION_VERSION_CONFLICT`와 앞 요청이 커밋한 상태의 `current`를 받습니다.
+  - **완료·보류 뒤**: 처리 중(received·reviewing)이 아니므로 같은 수거함에 사용자가 새 요청을 등록할 수 있고(검토 중에는 여전히 409 `INSPECTION_REQUEST_OPEN`), 사용자 수거함 상세 `my_requests`에 바뀐 status·result·result_reason·processed_at이 보이며 목록 `has_open_request`는 false입니다. 알림은 보내지 않습니다.
 
 ### API 공통 계약
 

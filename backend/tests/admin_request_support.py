@@ -1,4 +1,4 @@
-"""관리자 조치 요청 관리 테스트 공통 도구: 경로, 호출, 요청·이력 행 직접 넣기."""
+"""관리자 조치 요청 관리 테스트 공통 도구: 경로, 호출(목록·상세·상태 변경), 요청·이력 행 넣기."""
 
 import uuid
 from datetime import datetime
@@ -28,6 +28,16 @@ def post_list(client: TestClient, tokens: Tokens | None, **body: Any) -> httpx.R
 
 def get_detail(client: TestClient, tokens: Tokens | None, request_id: Any) -> httpx.Response:
     return call(client, tokens, "GET", detail_url(request_id))
+
+
+def status_url(request_id: Any) -> str:
+    return f"{BASE}/{request_id}/status"
+
+
+def put_status(
+    client: TestClient, tokens: Tokens | None, request_id: Any, **body: Any
+) -> httpx.Response:
+    return call(client, tokens, "PUT", status_url(request_id), json=body)
 
 
 def text(value: datetime | None) -> str | None:

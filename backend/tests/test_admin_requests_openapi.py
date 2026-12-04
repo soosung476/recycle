@@ -1,4 +1,4 @@
-"""OpenAPI 문서의 관리자 조치 요청 목록·상세 계약(스토리 ⑧-1 AC-8, F4)."""
+"""OpenAPI 문서의 관리자 조치 요청 목록·상세(스토리 ⑧-1 AC-8)·상태 변경(⑧-2 AC-8) 계약(F4)."""
 
 from typing import Any
 
@@ -54,6 +54,7 @@ def test_paths_have_only_the_two_methods(openapi: dict[str, Any]) -> None:
 
     assert set(paths[f"{BASE}/list"]) == {"post"}
     assert set(paths[f"{BASE}/{{request_id}}"]) == {"get"}
+    assert set(paths[f"{BASE}/{{request_id}}/status"]) == {"put"}
 
 
 def test_list_route(openapi: dict[str, Any]) -> None:
@@ -146,4 +147,64 @@ def test_detail_schemas(openapi: dict[str, Any]) -> None:
         "actor",
         "created_at",
     }
-    assert schemas["InspectionAction"]["enum"] == ["CREATE"]
+    assert schemas["InspectionAction"]["enum"] == ["CREATE", "STATUS_CHANGE"]
+
+
+# ---- 상태 변경(⑧-2) ----
+
+ERROR_FIELDS = {"code", "message", "field", "row", "trace_id"}
+
+
+def test_status_route(openapi: dict[str, Any]) -> None:
+    operation = openapi["paths"][f"{BASE}/{{request_id}}/status"]["put"]
+
+    assert operation["tags"] == ["admin-requests"]
+    assert operation["summary"]
+    for code in (
+        "INSPECTION_REQUEST_NOT_FOUND",
+        "INSPECTION_VERSION_CONFLICT",
+        "INSPECTION_INVALID_TRANSITION",
+    ):
+        assert code in operation["description"]
+    [param] = operation["parameters"]
+    assert (param["name"], param["in"], param["required"]) == ("request_id", "path", True)
+    assert param["schema"]["format"] == "uuid"
+    body = operation["requestBody"]["content"]["application/json"]["schema"]
+    assert body == _ref("AdminInspectionStatusChange")
+    assert operation["requestBody"]["required"] is True
+    content = operation["responses"]["200"]["content"]["application/json"]["schema"]
+    assert content == _ref("AdminInspectionRequestDetail")
+    assert set(operation["responses"]) == {"200", "400", "401", "403", "404", "409", "500"}
+    for error in ("400", "401", "403", "404", "500"):
+        schema = operation["responses"][error]["content"]["application/json"]["schema"]
+        assert schema == _ref("ErrorResponse")
+    conflict = operation["responses"]["409"]["content"]["application/json"]["schema"]
+    assert conflict == _ref("InspectionRequestConflictResponse")
+
+
+def test_status_schemas(openapi: dict[str, Any]) -> None:
+    schemas = openapi["components"]["schemas"]
+
+    request = schemas["AdminInspectionStatusChange"]
+    assert set(request["properties"]) == {"status", "result", "result_reason", "version"}
+    assert set(request["required"]) == {"status", "version"}
+    assert request["additionalProperties"] is False
+    assert request["properties"]["status"]["enum"] == ["reviewing", "done", "on_hold"]
+    _nullable_ref(request["properties"]["result"], "InspectionResult")
+    assert schemas["InspectionResult"]["enum"] == [
+        "collection_needed",
+        "site_check_needed",
+        "on_hold",
+    ]
+    reason = next(s for s in request["properties"]["result_reason"]["anyOf"] if s.get("type"))
+    assert reason == {"type": "string", "maxLength": 500}
+    assert request["properties"]["version"]["type"] == "integer"
+    assert request["properties"]["version"]["minimum"] == 1
+
+    conflict = schemas["InspectionRequestConflictResponse"]
+    assert set(conflict["properties"]) == {"code", "message", "current"}
+    assert set(conflict["required"]) == {"code", "message", "current"}
+    assert conflict["properties"]["current"]["$ref"] == _ref("AdminInspectionRequestItem")["$ref"]
+
+    # 다른 API의 공통 오류 본문은 그대로다(current 없음)
+    assert set(schemas["ErrorResponse"]["properties"]) == ERROR_FIELDS

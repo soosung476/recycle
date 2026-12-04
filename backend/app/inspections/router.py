@@ -1,7 +1,8 @@
 """점검 요청 등록 API(`POST /api/v1/bins/inspection-requests`, 명세 4절 '점검 요청', R6·R7).
 
 사용자 영역 메뉴 `bins`의 create 실행권이 있어야 한다(관리자 역할은 영역이 달라 403). 대상 수거함은
-매 요청 DB에서 읽은 담당 구역(K6·K10) 안이어야 한다. 관리자의 요청 처리는 다음 스토리 ⑧이다.
+매 요청 DB에서 읽은 담당 구역(K6·K10) 안이어야 한다. 관리자의 요청 처리(상태 변경)는
+`app.inspections.admin_router`의 `PUT /api/v1/admin/requests/{request_id}/status`(⑧-2)이다.
 """
 
 from typing import Annotated
