@@ -125,7 +125,7 @@ def _zone_totals(
     return dict(sorted(zones.items()))
 
 
-def _current_files(db: Session, active: ResultActivePeriod) -> list[DashboardFile]:
+def current_files(db: Session, active: ResultActivePeriod) -> list[DashboardFile]:
     """그 기간의 현재 파일(bin_latest, bin_hourly 순)."""
     upload_ids = results_repository.active_upload_ids(active)
     uploads = results_repository.uploads_by_ids(db, list(upload_ids.values()))
@@ -154,7 +154,7 @@ def _summary_result(
     measurement_count = sum(zone.measurement_count for zone in zones.values())
     over_count = sum(zone.over_count for zone in zones.values())
     return DashboardSummaryResult(
-        files=_current_files(db, active),
+        files=current_files(db, active),
         bin_count=sum(zone.bin_count for zone in zones.values()),
         over_bin_count=sum(zone.over_bin_count for zone in zones.values()),
         unknown_bin_count=sum(zone.unknown_bin_count for zone in zones.values()),

@@ -5,6 +5,7 @@
 
 from app.auth.models import LoginHistory, RefreshToken, RefreshTokenFamily
 from app.core.orm import Base
+from app.inspections.models import InspectionRequest, InspectionRequestHistory
 from app.members.models import Member, MemberHistory, Role
 from app.permissions.models import (
     Delegation,
@@ -34,6 +35,8 @@ from app.zones.models import MemberZone
 __all__ = [
     "Base",
     "Delegation",
+    "InspectionRequest",
+    "InspectionRequestHistory",
     "LoginHistory",
     "Member",
     "MemberHistory",

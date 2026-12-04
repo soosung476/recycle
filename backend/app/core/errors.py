@@ -76,6 +76,9 @@ class ErrorCode(StrEnum):
     # 결과 묶음 반영(스토리 ⑥-2)
     BATCH_NOT_READY = "BATCH_NOT_READY"
     FILE_TOO_LARGE = "FILE_TOO_LARGE"
+    # 수거함 목록·상세·점검 요청(스토리 ⑦-2)
+    BIN_NOT_FOUND = "BIN_NOT_FOUND"
+    INSPECTION_REQUEST_OPEN = "INSPECTION_REQUEST_OPEN"
 
 
 @dataclass(frozen=True)
@@ -170,6 +173,12 @@ ERROR_CATALOG: dict[ErrorCode, ErrorSpec] = {
         400,
         "파일이 너무 커서 DB에 저장할 수 없습니다. 관리자에게 MariaDB max_allowed_packet을 "
         "늘리도록 요청하세요.",
+    ),
+    # 수거함 상세: raw_bins에 없거나 사용자의 담당 구역 밖(존재를 드러내지 않고 같은 응답, K6)
+    ErrorCode.BIN_NOT_FOUND: ErrorSpec(404, "수거함을 찾을 수 없습니다."),
+    # 같은 수거함에 처리 중(received·reviewing) 점검 요청이 이미 있음(수거함당 1건, R6)
+    ErrorCode.INSPECTION_REQUEST_OPEN: ErrorSpec(
+        409, "이 수거함에는 처리 중인 점검 요청이 있습니다."
     ),
 }
 

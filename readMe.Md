@@ -374,6 +374,34 @@ KPI 1(수거함 수, 최신 상태)과 KPI 2(관측 건수, 기간 내 전체)�
 
 **샘플 파일로 확인**: master를 적재하고 11/28·11/29 묶음을 반영하면 관리자 filters는 구역 15개, 기간 2개(11/29 먼저)입니다. 11/28 summary(zone_id null)는 `bin_count` 120, `over_bin_count` 10, `unknown_bin_count` 12, `measurement_count` 393, `over_count` 21(초과 관측률 약 5.34%)이고, 11/29는 120·9·13·343·30입니다. 11/28 `B004`의 bin-hourly는 01·02·09시 3개 점, 경보 기준 90입니다.
 
+### 수거함 목록·상세·점검 요청
+
+반영된 **현재 결과**의 최신 상태 행(`result_bin_latest`)으로 수거함 목록(수거 권장·전체·미확인 탭, 검색·정렬·페이지)과 상세(기준 정보·최신 상태·시간대 추이·점검 요청)를 주고, 사용자가 상세에서 수거 점검 요청을 등록합니다(명세 4절 목록·상세·결과 탐색·점검 요청, '화면 표시 기준'의 R1·R8, 7.4절, 7.5절, 8절). 사용자 경로와 관리자 경로의 형태는 같고 **데이터 범위만** 다릅니다(관리자 전체, 사용자 담당 구역, 매 요청 DB, K6·K10). 기간 본문·검증은 대시보드와 같습니다(`period_start`, 형식 위반 400 `INVALID_DATETIME`, 정시 아님·상한 400 `VALIDATION_ERROR`).
+
+| API | 권한 | 설명 |
+|---|---|---|
+| `GET /api/v1/bins/filters` | `user` 역할, bins read | 대시보드 filters 필드 + `bin_types`. 관리자 역할은 403 |
+| `POST /api/v1/bins/list` | `user` 역할, bins read | 목록(아래) |
+| `POST /api/v1/bins/detail` | `user` 역할, bins read | 상세 `{period_start, bin_id}` |
+| `POST /api/v1/bins/inspection-requests` | `user` 역할, bins create | 점검 요청 등록 `{bin_id, reason}` -> 201 |
+| `GET /api/v1/admin/bins/filters` | 관리자 3역할, admin_bins read | 필터(전체). `user`는 403 |
+| `POST /api/v1/admin/bins/list` | 관리자 3역할, admin_bins read | 목록(전체) |
+| `POST /api/v1/admin/bins/detail` | 관리자 3역할, admin_bins read | 상세(전체, `my_requests`는 항상 `[]`) |
+
+- **filters** -> `{scope, zones, periods, default_period_start, bin_types}`. 앞 네 필드는 대시보드 filters와 같고, `bin_types`는 범위 안 raw_bins의 수거함 유형(문자열 오름차순, 샘플은 `종이팩`·`투명페트병`)입니다.
+- **list** `{period_start, zone_id: string|null, bin_type: string|null, tab: "recommended"|"all"|"unknown", status: "over"|"normal"|null, keyword: string|null, sort: {key, direction: "asc"|"desc"}|null, page, size}` -> `{period_start, period_end, result: null | {files, counts: {recommended, all, unknown}, items, total, page, size}}`. 행은 `{bin_id, bin_name, zone_id, zone_name, bin_type, fill_pct, threshold_pct, excess_pct, is_over_threshold, measured_at, last_collected_at, has_open_request}`이고 값은 그 기간 현재 최신 상태 행입니다(`excess_pct = fill_pct − threshold_pct`, 미확인은 null, 수치는 JSON 숫자).
+  - `result`는 범위 ∩ `zone_id` ∩ `bin_type` 조건의 최신 상태 행이 없으면(현재 결과가 없는 기간 포함) null입니다. `counts`는 탭·status·정렬·페이지를 뺀 조건(범위·`zone_id`·`bin_type`·`keyword`)의 탭별 건수, `total`은 선택한 탭(과 status)의 건수입니다.
+  - **탭**: `recommended`(기본, 수거 권장, R1) = `is_over_threshold` 1만, 정렬은 **excess_pct desc -> fill_pct desc -> bin_id asc로 고정**(sort 무시). `all` = 0·1(미확인 제외), `status` over면 1만·normal이면 0만(다른 탭에서는 status 무시). `unknown`(미확인, R8) = `is_over_threshold` NULL만.
+  - **정렬**: `key`는 `bin_id`·`bin_name`·`zone`(zone_name -> zone_id)·`fill_pct`·`excess_pct`·`measured_at`·`last_collected_at`. sort null이면 bin_id asc. **NULL 값은 방향과 무관하게 맨 뒤**, 동점은 bin_id asc. `unknown` 탭은 `bin_id`·`bin_name`·`zone`·`last_collected_at`만 허용(그 밖은 400 `field: sort`).
+  - **검색·페이지**: `keyword`는 앞뒤 공백 제거 후 빈 값이면 조건 없음, 50자 이하, bin_id·bin_name 부분 일치(대소문자 무시, `%`·`_`는 문자 그대로). `page`는 1 이상, `size`는 10·20·50만. `page`가 마지막 쪽보다 크면 마지막 쪽으로 보정하고 응답 `page`가 보정값입니다(total 0이면 page 1, items `[]`).
+  - 입력 오류는 400 `VALIDATION_ERROR`와 `field`(period_start·zone_id(범위 밖·없음)·bin_type(범위 안 유형이 아님)·tab·status·keyword·sort·page·size)입니다.
+- **detail** `{period_start, bin_id}` -> `{period_start, period_end, bin: {bin_id, bin_name, zone_id, zone_name, bin_type, threshold_pct}(raw_bins), latest: null|{fill_pct, excess_pct, is_over_threshold, measured_at, last_collected_at}, files, points, inspection: {has_open_request, my_requests}}`. `latest`는 그 기간 현재 최신 상태 행이 없으면 null(미확인 수거함은 객체 안 값이 null), `files`·`points`(대시보드 bin-hourly와 같음)는 현재 결과가 없으면 `[]`입니다. `my_requests`는 요청자 본인의 그 수거함 요청(최신순, 관리자 경로는 `[]`). raw_bins에 없거나 범위 밖이면 404 `BIN_NOT_FOUND`(두 경우 같은 응답)입니다.
+- **점검 요청 등록**(R6·R7) `{bin_id, reason}` -> 201 `{request_id, bin_id, reason, status: "received", result: null, result_reason: null, created_at, processed_at: null}`. `reason`은 앞뒤 공백 제거 후 1~500자(아니면 400 `field: reason`), `bin_id`가 raw_bins에 없거나 담당 구역 밖이면 400 `field: bin_id`. 같은 수거함에 누구의 것이든 **처리 중**(`received`·`reviewing`) 요청이 있으면 409 `INSPECTION_REQUEST_OPEN`(수거함당 1건)입니다. 등록은 이력(`inspection_request_history`, 작업 `CREATE`)에 남고 알림은 보내지 않습니다.
+  - 동시 요청: 새 트랜잭션의 첫 문장으로 raw_bins의 그 수거함 행을 잠그고(`FOR UPDATE`, 잠금 충돌은 `retry_on_conflict`로 다시 시도) 처리 중 요청을 조회합니다. 마지막 방어선으로 처리 중일 때만 bin_id 값을 갖는 생성 열 `open_bin_id`의 고유 제약이 처리 중 요청 2건을 DB에서 막습니다(위반도 409).
+  - 테이블(`0007`): `inspection_requests`(bin_id, 요청 당시 zone_id, 요청자, reason, status `received|reviewing|done|on_hold`, result `collection_needed|site_check_needed|on_hold|NULL`, result_reason, version(1부터, 관리자 처리의 동시 수정 검사용), created_at·updated_at, processed_by·processed_at). 상태·결과는 문자열 열입니다. 관리자의 요청 처리(상태 변경·결과 입력)는 다음 단계입니다.
+
+**샘플 파일로 확인**: 11/28 관리자 list는 `counts` `{recommended: 10, all: 108, unknown: 12}`이고, all 탭 status over 10·normal 98입니다.
+
 ### API 공통 계약
 
 - 오류 응답: `{"code": "...", "message": "..."}`, 고칠 수 있는 오류에는 `field` 또는 `row`가 붙습니다. 입력 검증 실패는 422가 아니라 **400**입니다. 서버 내부 오류는 `{"code": "INTERNAL_ERROR", "message": "...", "trace_id": "..."}`만 줍니다. 오류 코드표는 `backend/app/core/errors.py`의 `ERROR_CATALOG`입니다.
@@ -403,6 +431,8 @@ backend/
 │   ├── raw_data/          # 원본 CSV 적재(loader)·적재 기록·별도 데이터 관리 조회 API
 │   ├── results/           # 전처리 결과: 파일 읽기(reader)·검사(validation)·대기 묶음·오류 행 CSV·만료 작업, 반영(apply)·현재 결과 조회(current)·이전 파일 삭제 작업, 조회 기간 본문(period)
 │   ├── dashboard/         # 대시보드: 필터·요약(KPI·구역별 값)·선택 수거함 시간대 차트(사용자 담당 구역·관리자 전체)
+│   ├── bins/              # 수거함 목록(탭·검색·정렬·페이지)·상세(사용자 담당 구역·관리자 전체)
+│   ├── inspections/       # 점검 요청 테이블·이력, 사용자 점검 요청 등록
 │   └── zones/             # 구역 목록, 회원-구역 테이블, 담당 구역 범위(get_zone_scope)·범위 조건과 입력 검사(scope)
 ├── alembic/               # 마이그레이션
 ├── scripts/               # init_env.py(.env 생성), setup_local_db.py(DB·계정 준비)
