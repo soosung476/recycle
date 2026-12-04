@@ -30,6 +30,8 @@ export const ADMIN_MEMBER_NEW_PATH = '/admin/members/new';
  */
 export const ADMIN_PERMISSIONS_PATH = '/admin/permissions';
 export const PERMISSIONS_MENU_SETTINGS_URL = `${ADMIN_PERMISSIONS_PATH}?tab=menus`;
+/** 전처리 결과 관리(관리자, S7). 접근 판정은 전처리 결과 관리 메뉴(admin_results)를 따른다. */
+export const ADMIN_RESULTS_PATH = '/admin/results';
 /** 조치 요청 관리(관리자, S9 화면 예정) */
 export const ADMIN_REQUESTS_PATH = '/admin/requests';
 
@@ -52,7 +54,7 @@ export const ADMIN_MENU_PATHS = [
   ADMIN_DASHBOARD_PATH,
   ADMIN_BINS_PATH,
   ADMIN_REQUESTS_PATH,
-  '/admin/results',
+  ADMIN_RESULTS_PATH,
   '/admin/raw-data',
   ADMIN_MEMBERS_PATH,
   ADMIN_PERMISSIONS_PATH,

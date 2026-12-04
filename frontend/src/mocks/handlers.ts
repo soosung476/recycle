@@ -7,6 +7,7 @@ import {
   ADMIN_MEMBER_PATHS,
   ADMIN_MENU_SETTINGS_PATHS,
   ADMIN_PERMISSION_PATHS,
+  ADMIN_RESULT_PATHS,
   ADMIN_ZONES_PATH,
   API_BASE_URL,
   AUTH_PATHS,
@@ -70,6 +71,7 @@ import {
   updateDelegation,
   updateMenu,
 } from './permissionsMock';
+import { mockResults, type MockResultsOutcome } from './resultsStore';
 
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
@@ -499,6 +501,139 @@ const permissionHandlers = [
   }),
 ];
 
+/** 전처리 결과 관리 메뉴 경로. 이 메뉴의 실행권으로 결과 API 접근을 판정한다. */
+const ADMIN_RESULTS_MENU_PATH = '/admin/results';
+
+export type ResultsCallName =
+  | 'upload'
+  | 'batches'
+  | 'batch'
+  | 'cancel'
+  | 'apply'
+  | 'active'
+  | 'bin-latest'
+  | 'bin-hourly'
+  | 'errors-csv';
+
+/**
+ * 전처리 결과 관리 호출 기록 키: `admin-results:<name>`(예: `admin-results:upload`, `admin-results:apply`).
+ * 업로드의 요청 본문 기록은 multipart 항목을 꺼낸 `{file_name, result_type, pin_name, batch_id}`다(batch_id가 없으면 null).
+ */
+export function resultsCallKey(name: ResultsCallName): string {
+  return `admin-results:${name}`;
+}
+
+/** 결과 API: 관리자 역할 + 전처리 결과 관리 메뉴의 action 실행권 */
+function resultsAccount(action: 'read' | 'apply' | 'download'): MockAccount | Response {
+  const account = adminAccount();
+  if (account instanceof Response) return account;
+  const menu = findMenuByPath(mockDb.menusFor(account.user.role), ADMIN_RESULTS_MENU_PATH);
+  return menu?.actions.includes(action) ? account : forbidden();
+}
+
+function resultsResponse<T extends object>(outcome: MockResultsOutcome<T>, successStatus = 200) {
+  if (outcome.ok) return HttpResponse.json(outcome.data, { status: successStatus });
+  return HttpResponse.json(outcome.body, { status: outcome.status, headers: outcome.headers });
+}
+
+interface UploadForm {
+  file: { name: string; text: string } | null;
+  result_type: unknown;
+  pin_name: unknown;
+  batch_id: unknown;
+}
+
+/** multipart 본문에서 업로드 항목을 꺼낸다. multipart가 아니면 null */
+async function readUploadForm(request: Request): Promise<UploadForm | null> {
+  const form = await request.formData().catch(() => null);
+  if (!form) return null;
+  const file = form.get('file');
+  const isBlob = typeof file === 'object' && file !== null && typeof (file as Blob).text === 'function';
+  return {
+    file: isBlob ? { name: (file as File).name ?? '', text: await (file as Blob).text() } : null,
+    result_type: form.get('result_type'),
+    pin_name: form.get('pin_name'),
+    batch_id: form.get('batch_id'),
+  };
+}
+
+const BATCH_PATH = '/api/v1/admin/results/batches/:batchId';
+
+/** 전처리 결과 관리(S7) */
+const resultHandlers = [
+  http.post(apiUrl(ADMIN_RESULT_PATHS.uploads), async ({ request }) => {
+    const form = await readUploadForm(request);
+    mockDb.recordCall(resultsCallKey('upload'), {
+      file_name: form?.file?.name ?? null,
+      result_type: form?.result_type ?? null,
+      pin_name: form?.pin_name ?? null,
+      batch_id: form?.batch_id ?? null,
+    });
+    const account = resultsAccount('apply');
+    if (account instanceof Response) return account;
+    if (!form) return errorResponse(400, { code: 'VALIDATION_ERROR', message: '파일을 선택하세요.', field: 'file' });
+    return resultsResponse(mockResults.upload({ ownerId: account.user.id, ...form }), 201);
+  }),
+  http.get(apiUrl(ADMIN_RESULT_PATHS.batches), () => {
+    mockDb.recordCall(resultsCallKey('batches'));
+    const account = resultsAccount('read');
+    if (account instanceof Response) return account;
+    return HttpResponse.json(mockResults.listBatches(account.user.id));
+  }),
+  http.get(apiUrl(BATCH_PATH), ({ params }) => {
+    mockDb.recordCall(resultsCallKey('batch'), paramOf(params, 'batchId'));
+    const account = resultsAccount('read');
+    if (account instanceof Response) return account;
+    return resultsResponse(mockResults.getBatch(account.user.id, paramOf(params, 'batchId')));
+  }),
+  http.post(apiUrl(`${BATCH_PATH}/cancel`), ({ params }) => {
+    mockDb.recordCall(resultsCallKey('cancel'), paramOf(params, 'batchId'));
+    const account = resultsAccount('apply');
+    if (account instanceof Response) return account;
+    return resultsResponse(mockResults.cancel(account.user.id, paramOf(params, 'batchId')));
+  }),
+  http.post(apiUrl(`${BATCH_PATH}/apply`), ({ params }) => {
+    mockDb.recordCall(resultsCallKey('apply'), paramOf(params, 'batchId'));
+    const account = resultsAccount('apply');
+    if (account instanceof Response) return account;
+    return resultsResponse(mockResults.apply(account.user.id, paramOf(params, 'batchId')));
+  }),
+  http.get(apiUrl(ADMIN_RESULT_PATHS.active), () => {
+    mockDb.recordCall(resultsCallKey('active'));
+    const account = resultsAccount('read');
+    if (account instanceof Response) return account;
+    return HttpResponse.json(mockResults.activeResults());
+  }),
+  http.post(apiUrl(ADMIN_RESULT_PATHS.binLatestSearch), async ({ request }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(resultsCallKey('bin-latest'), body);
+    const account = resultsAccount('read');
+    if (account instanceof Response) return account;
+    return resultsResponse(mockResults.searchRows('bin_latest', body));
+  }),
+  http.post(apiUrl(ADMIN_RESULT_PATHS.binHourlySearch), async ({ request }) => {
+    const body = await readJson(request);
+    mockDb.recordCall(resultsCallKey('bin-hourly'), body);
+    const account = resultsAccount('read');
+    if (account instanceof Response) return account;
+    return resultsResponse(mockResults.searchRows('bin_hourly', body));
+  }),
+  http.get(apiUrl('/api/v1/admin/results/uploads/:uploadId/errors.csv'), ({ params }) => {
+    mockDb.recordCall(resultsCallKey('errors-csv'), paramOf(params, 'uploadId'));
+    const account = resultsAccount('download');
+    if (account instanceof Response) return account;
+    const outcome = mockResults.errorCsv(account.user.id, paramOf(params, 'uploadId'));
+    if (!outcome.ok) return resultsResponse(outcome);
+    return new HttpResponse(outcome.data.content, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${outcome.data.fileName}"`,
+      },
+    });
+  }),
+];
+
 export const handlers = [
   loginHandler(AUTH_PATHS.login, 'login', (role) => role === 'user'),
   loginHandler(AUTH_PATHS.adminLogin, 'admin-login', (role) => isAdminRole(role)),
@@ -658,4 +793,5 @@ export const handlers = [
   inspectionRequestHandler,
   ...memberHandlers,
   ...permissionHandlers,
+  ...resultHandlers,
 ];

@@ -14,6 +14,12 @@ import type {
 } from './types';
 
 /**
+ * 반영된 현재 결과를 읽는 조회(대시보드·수거함·전처리 결과 관리의 현재 결과·반영 행)가 함께 다는 태그.
+ * 전처리 결과를 반영하면(S7) 이 태그를 무효화해 현재 결과를 다시 받는다.
+ */
+export const CURRENT_RESULTS_TAG = 'CurrentResults';
+
+/**
  * 서버 데이터용 RTK Query API. 이후 스토리는 `api.injectEndpoints`로 엔드포인트를 더한다.
  *
  * 비밀번호가 담긴 mutation(login·adminLogin·signup·changePassword·changeTemporaryPassword)은
@@ -22,6 +28,7 @@ import type {
 export const api = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithSession,
+  tagTypes: [CURRENT_RESULTS_TAG],
   endpoints: (build) => ({
     me: build.query<AuthSession, void>({
       query: () => AUTH_PATHS.me,

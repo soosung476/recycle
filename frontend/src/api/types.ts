@@ -751,6 +751,169 @@ export interface HistorySearchRequest {
   size: number;
 }
 
+/* ───────────── 전처리 결과 관리(S7) ─────────────
+ * `/api/v1/admin/results/*`(메뉴 admin_results). 관리자 3역할만 쓰고 user는 403이다.
+ * 이름·모양은 백엔드 `app/results/schemas.py`와 같다. 시각은 모두 KST `YYYY-MM-DD HH:mm:ss` 문자열이다.
+ */
+
+/** 결과 종류: 최신 상태(bin_latest)·시간대 집계(bin_hourly) */
+export type ResultType = 'bin_latest' | 'bin_hourly';
+
+/** 업로드 파일 형식(확장자로 정함) */
+export type FileFormat = 'xlsx' | 'csv';
+
+/** 묶음 상태 */
+export type ResultBatchState = 'pending' | 'cancelled' | 'expired' | 'applied' | 'superseded';
+
+/** 행 오류 하나 */
+export interface ResultUploadErrorItem {
+  /** 헤더를 1행으로 센 시트·CSV 행 번호 */
+  row: number;
+  /** 열 이름(열 개수 오류는 null) */
+  field: string | null;
+  reason: string;
+}
+
+/** 묶음의 파일 칸 하나(업로드 1건의 검사 결과·미리보기) */
+export interface ResultUploadView {
+  /** 서버가 만든 순서 있는 업로드 ID(UUID v7) */
+  upload_id: string;
+  result_type: ResultType;
+  pin_name: string;
+  /** 원래 파일명 */
+  file_name: string;
+  file_format: FileFormat;
+  /** 서버가 파일을 받은 시각 */
+  uploaded_at: string;
+  /** XLSX 문서 속성의 내보내기 시각(CSV이거나 없으면 null) */
+  exported_at: string | null;
+  /** 데이터 행 수(헤더·완전히 빈 행 제외) */
+  row_count: number;
+  /** 행 오류가 없으면 true */
+  valid: boolean;
+  /** 전체 행 오류 수 */
+  error_count: number;
+  /** 행 오류 처음 100건(파일 행 순서). 전체는 오류 행 CSV */
+  errors: ResultUploadErrorItem[];
+  /** 데이터 앞 10행. 키는 헤더, 값은 정규화 문자열이고 빈값은 null */
+  preview_rows: Record<string, string | null>[];
+  /** 유효하고 그 기간·종류의 현재 업로드가 있으면 내용이 같은지(true면 반영 때 집계 행 재사용), 아니면 null */
+  same_as_active: boolean | null;
+}
+
+export interface ResultBatchFiles {
+  bin_latest: ResultUploadView | null;
+  bin_hourly: ResultUploadView | null;
+}
+
+/** 묶음 보기(대기·취소·반영·superseded, 만료 시각 전까지) */
+export interface ResultBatchView {
+  batch_id: string;
+  status: ResultBatchState;
+  /** 파일에서 읽은 기준 기간 시작(포함) */
+  period_start: string;
+  /** 기준 기간 종료(제외) */
+  period_end: string;
+  created_at: string;
+  /** 이 시각이 지나면 묶음을 폐기(생성 + 24시간) */
+  expires_at: string;
+  /** 대기 중이고 두 칸이 모두 차 있고 둘 다 유효함(반영 가능) */
+  ready: boolean;
+  /** 비어 있는 칸의 결과 종류 */
+  missing: ResultType[];
+  files: ResultBatchFiles;
+}
+
+/** GET /api/v1/admin/results/batches: 본인의 만료 전 대기 묶음(생성 최신순) */
+export interface ResultBatchListResponse {
+  batches: ResultBatchView[];
+}
+
+export interface ResultApplyFile {
+  result_type: ResultType;
+  /** 같은 내용이라 그 기간의 기존 집계 행을 그대로 둠(현재 파일 정보만 바뀜) */
+  reused: boolean;
+}
+
+/** 반영 결과 종류 */
+export type ApplyOutcome = 'applied' | 'already_applied' | 'superseded';
+
+/** POST /api/v1/admin/results/batches/{batch_id}/apply 응답 */
+export interface ResultApplyResponse {
+  outcome: ApplyOutcome;
+  batch: ResultBatchView;
+  /** 결과 종류별 재사용 여부(bin_latest·bin_hourly 순). superseded면 빈 목록 */
+  files: ResultApplyFile[];
+}
+
+/** 기간의 현재 파일 1개(이전 업로드는 보여 주지 않는다) */
+export interface ActiveResultFile {
+  result_type: ResultType;
+  pin_name: string;
+  file_name: string;
+  file_format: FileFormat;
+  uploaded_at: string;
+  row_count: number;
+}
+
+export interface ActiveResultPeriod {
+  period_start: string;
+  period_end: string;
+  /** 현재 결과로 반영한 시각 */
+  applied_at: string;
+  /** 두 현재 파일의 업로드 시각 중 늦은 값 */
+  uploaded_at: string;
+  /** bin_latest·bin_hourly 순 */
+  files: ActiveResultFile[];
+}
+
+/** GET /api/v1/admin/results/active: 현재 결과가 있는 기간(시작 최신순) */
+export interface ActiveResultsResponse {
+  periods: ActiveResultPeriod[];
+}
+
+/** POST .../bin-latest/search·bin-hourly/search 본문. 알 수 없는 필드는 400 */
+export interface ResultRowSearchRequest {
+  /** 기준 기간 시작(KST, 정시) */
+  period_start: string;
+  /** 정확히 일치(대소문자 구분). 앞뒤 공백을 지우고 빈 값·null은 조건 없음 */
+  zone_id: string | null;
+  bin_id: string | null;
+  page: number;
+  size: number;
+}
+
+/** 반영된 최신 상태 1행. 수치는 JSON 수, 미확인 값은 null(0 아님) */
+export interface BinLatestItem {
+  period_start: string;
+  period_end: string;
+  zone_id: string;
+  zone_name: string;
+  bin_id: string;
+  bin_name: string;
+  bin_type: string;
+  measured_at: string | null;
+  last_collected_at: string | null;
+  fill_pct: number | null;
+  threshold_pct: number;
+  /** 1 초과, 0 아님, null 미확인 */
+  is_over_threshold: number | null;
+}
+
+/** 반영된 시간대 집계 1행 */
+export interface BinHourlyItem {
+  period_start: string;
+  period_end: string;
+  zone_id: string;
+  zone_name: string;
+  bin_id: string;
+  bin_name: string;
+  hour_start: string;
+  measurement_count: number;
+  over_count: number;
+  avg_fill_pct: number;
+}
+
 /** 서버 오류 본문 */
 export interface ApiErrorBody {
   code: string;
@@ -766,6 +929,8 @@ export interface ApiErrorBody {
  */
 export interface ApiError extends ApiErrorBody {
   status: number;
+  /** 429 응답의 `Retry-After` 헤더(남은 초). 이 값을 읽는 엔드포인트만 채운다(결과 업로드). */
+  retry_after?: number;
 }
 
 export function isAdminRole(role: Role): role is AdminRole {

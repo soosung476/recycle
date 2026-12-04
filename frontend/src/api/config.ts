@@ -100,5 +100,22 @@ export const ADMIN_MENU_SETTINGS_PATHS = {
   menu: (menuKey: string) => `/api/v1/admin/menus/${encodeURIComponent(menuKey)}`,
 } as const;
 
+const resultBatchPath = (batchId: string) =>
+  `/api/v1/admin/results/batches/${encodeURIComponent(batchId)}`;
+
+/** 전처리 결과 관리 API(S7, 전처리 결과 관리 메뉴 admin_results). 경로 조각은 인코딩한다. */
+export const ADMIN_RESULT_PATHS = {
+  uploads: '/api/v1/admin/results/uploads',
+  batches: '/api/v1/admin/results/batches',
+  batch: resultBatchPath,
+  cancel: (batchId: string) => `${resultBatchPath(batchId)}/cancel`,
+  apply: (batchId: string) => `${resultBatchPath(batchId)}/apply`,
+  active: '/api/v1/admin/results/active',
+  binLatestSearch: '/api/v1/admin/results/bin-latest/search',
+  binHourlySearch: '/api/v1/admin/results/bin-hourly/search',
+  errorsCsv: (uploadId: string) =>
+    `/api/v1/admin/results/uploads/${encodeURIComponent(uploadId)}/errors.csv`,
+} as const;
+
 /** 구역 목록(관리자 3역할, 메뉴 권한 불필요) */
 export const ADMIN_ZONES_PATH = '/api/v1/admin/zones';
