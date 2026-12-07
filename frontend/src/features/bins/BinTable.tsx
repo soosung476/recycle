@@ -6,6 +6,7 @@ import { binDetailPathFor, type Area } from '../../routes/paths';
 import { formatExcessPct, formatPercent, NO_VALUE, zoneLabel } from '../dashboard/format';
 import { BIN_STATUS_LABELS, BIN_STATUS_TONES, binStatusOf } from './binLabels';
 import { BINS_MESSAGES } from './binsMessages';
+import { BinTypeLabel } from './BinTypeLabel';
 
 interface Column {
   label: string;
@@ -115,7 +116,9 @@ export function BinTable({ area, tab, rows, sort, zoneNames, onSort, onOpenBin }
                   </Link>
                 </th>
                 <td>{zoneLabel(zoneNames, row)}</td>
-                <td>{row.bin_type}</td>
+                <td>
+                  <BinTypeLabel type={row.bin_type} />
+                </td>
                 <td>
                   <StatusBadge tone={BIN_STATUS_TONES[status]} label={BIN_STATUS_LABELS[status]} />
                 </td>

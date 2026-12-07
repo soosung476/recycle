@@ -25,6 +25,7 @@ import { useBinDetailQuery, useBinFiltersQuery } from './binsApi';
 import { BINS_MESSAGES } from './binsMessages';
 import { BIN_LIST_RETURN_STATE, selectBinListConditions } from './binsSlice';
 import { InspectionCard } from './InspectionCard';
+import { BinTypeLabel } from './BinTypeLabel';
 
 const QUERY_OPTIONS = { refetchOnMountOrArgChange: true } as const;
 
@@ -139,7 +140,9 @@ export function BinDetailPage({ area }: { area: Area }) {
           </div>
           <div className="dashboard-meta__item">
             <dt>유형</dt>
-            <dd>{detail.bin.bin_type}</dd>
+            <dd>
+              <BinTypeLabel type={detail.bin.bin_type} />
+            </dd>
           </div>
           <PeriodMetaItem periodStart={detail.period_start} periodEnd={detail.period_end} />
           <UploadMetaItem files={detail.files} />

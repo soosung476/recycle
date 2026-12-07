@@ -1591,6 +1591,20 @@ th[aria-sort='descending'] .sort-button__icon {
   color: var(--color-muted);
 }
 
+/* 수거함 유형: 아이콘(U8, 장식) + 유형 이름 */
+.bin-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bin-type__icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--color-muted);
+}
+
 .member-ref__id {
   display: block;
   font-size: 0.75rem;
