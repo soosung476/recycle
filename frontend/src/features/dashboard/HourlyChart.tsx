@@ -9,7 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { DashboardBin, DashboardHourlyPoint } from '../../api/types';
-import { CHART_COLORS, THRESHOLD_DASH } from './chartTheme';
+import { CHART_COLORS, THRESHOLD_DASH, TOOLTIP_CONTENT_STYLE } from './chartTheme';
 import { DASHBOARD_MESSAGES } from './dashboardMessages';
 import { binLabel, formatCount, formatPercent, hourLabel, hourStartsOf } from './format';
 
@@ -84,16 +84,23 @@ export function BinHourlyChart({ bin, points, periodStart }: BinHourlyChartProps
             accessibilityLayer={false}
           >
             <CartesianGrid stroke={CHART_COLORS.grid} />
-            <XAxis dataKey="label" stroke={CHART_COLORS.axis} tick={{ fontSize: 12 }} />
+            <XAxis
+              dataKey="label"
+              stroke={CHART_COLORS.axisLine}
+              tick={{ fontSize: 12, fill: CHART_COLORS.axis }}
+            />
             <YAxis
               domain={[0, 100]}
               ticks={Y_TICKS}
               allowDataOverflow
               tickFormatter={(value: number) => `${value}%`}
-              stroke={CHART_COLORS.axis}
-              tick={{ fontSize: 12 }}
+              stroke={CHART_COLORS.axisLine}
+              tick={{ fontSize: 12, fill: CHART_COLORS.axis }}
             />
-            <Tooltip formatter={(value) => [formatPercent(Number(value)), '평균 적재율']} />
+            <Tooltip
+              formatter={(value) => [formatPercent(Number(value)), '평균 적재율']}
+              contentStyle={TOOLTIP_CONTENT_STYLE}
+            />
             <ReferenceLine
               y={bin.threshold_pct}
               stroke={CHART_COLORS.warning}
@@ -108,7 +115,8 @@ export function BinHourlyChart({ bin, points, periodStart }: BinHourlyChartProps
               name="평균 적재율"
               stroke={CHART_COLORS.primary}
               strokeWidth={2}
-              dot={{ r: 3, fill: CHART_COLORS.primary }}
+              dot={{ r: 4, fill: CHART_COLORS.primary, strokeWidth: 0 }}
+              activeDot={{ r: 5, fill: CHART_COLORS.primary, stroke: CHART_COLORS.surface, strokeWidth: 2 }}
               connectNulls={false}
               isAnimationActive={false}
             />

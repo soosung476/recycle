@@ -45,7 +45,7 @@ function MenuBadges({ menu }: { menu: Pick<RoleMenuPermission, 'is_fixed' | 'is_
       {menu.is_fixed && (
         <>
           {' '}
-          <StatusBadge tone="unknown" label={PERMISSIONS_MESSAGES.fixed} />
+          <StatusBadge tone="neutral" label={PERMISSIONS_MESSAGES.fixed} />
         </>
       )}
       {!menu.is_active && (

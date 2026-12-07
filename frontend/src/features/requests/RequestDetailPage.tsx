@@ -6,6 +6,7 @@ import { DelayedSpinner } from '../../components/DelayedSpinner';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ADMIN_REQUESTS_PATH } from '../../routes/paths';
+import { BinTypeLabel } from '../bins/BinTypeLabel';
 import {
   BIN_STATUS_LABELS,
   BIN_STATUS_TONES,
@@ -97,7 +98,9 @@ function BinInfoCard({ detail, zoneText }: { detail: AdminInspectionRequestDetai
         <dt>구역</dt>
         <dd>{zoneText}</dd>
         <dt>유형</dt>
-        <dd>{bin.bin_type}</dd>
+        <dd>
+          <BinTypeLabel type={bin.bin_type} />
+        </dd>
         <dt>경보 기준</dt>
         <dd className="num">{formatPercent(bin.threshold_pct)}</dd>
       </dl>

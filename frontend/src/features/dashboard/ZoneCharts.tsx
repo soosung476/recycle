@@ -10,7 +10,8 @@ import {
   YAxis,
 } from 'recharts';
 import type { DashboardZoneSummary } from '../../api/types';
-import { CHART_COLORS } from './chartTheme';
+import { useMediaQuery } from '../../lib/useMediaQuery';
+import { BAR_THICKNESS, CHART_COLORS, HORIZONTAL_BAR_RADIUS, TOOLTIP_CONTENT_STYLE } from './chartTheme';
 import { formatCount, formatPercent, zoneLabel } from './format';
 
 interface ZoneRowsProps {
@@ -26,8 +27,14 @@ interface ZoneRowsProps {
 export const ROW_ACTION_CLASS = 'data-table__action';
 
 const BAR_ROW_HEIGHT = 32;
+/** 좁은 화면에서는 구역 이름이 세 줄까지 접히므로 행을 높인다. */
+const BAR_ROW_HEIGHT_NARROW = 46;
 const CHART_PADDING = 48;
 const CHART_INITIAL_WIDTH = 720;
+/** 구역 이름 칸 너비. 좁은 화면(768px 이하)에서는 줄여서 막대 자리를 남기고 이름은 두 줄까지 접는다. */
+const ZONE_LABEL_WIDTH = 240;
+const ZONE_LABEL_WIDTH_NARROW = 128;
+const NARROW_QUERY = '(max-width: 768px)';
 
 /** 구역 ID 순으로 정렬한 행(계약도 zone_id 순이지만 화면에서 한 번 더 맞춘다) */
 function sortedByZoneId(zones: readonly DashboardZoneSummary[]): DashboardZoneSummary[] {
@@ -50,12 +57,14 @@ function chartSummary(rows: { label: string; over_count: number }[]): string {
  */
 export function ZoneOverChartCard({ zones, zoneNames, onOpenZoneBins }: ZoneRowsProps) {
   const titleId = useId();
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const labelWidth = narrow ? ZONE_LABEL_WIDTH_NARROW : ZONE_LABEL_WIDTH;
   const rows = sortedByZoneId(zones).map((zone) => ({
     zone_id: zone.zone_id,
     label: zoneLabel(zoneNames, zone),
     over_count: zone.over_count,
   }));
-  const height = rows.length * BAR_ROW_HEIGHT + CHART_PADDING;
+  const height = rows.length * (narrow ? BAR_ROW_HEIGHT_NARROW : BAR_ROW_HEIGHT) + CHART_PADDING;
 
   return (
     <section className="dashboard-card" aria-labelledby={titleId}>
@@ -77,7 +86,7 @@ export function ZoneOverChartCard({ zones, zoneNames, onOpenZoneBins }: ZoneRows
           <BarChart
             data={rows}
             layout="vertical"
-            margin={{ top: 8, right: 56, bottom: 8, left: 8 }}
+            margin={{ top: 8, right: narrow ? 44 : 56, bottom: 8, left: narrow ? 0 : 8 }}
             accessibilityLayer={false}
           >
             <CartesianGrid horizontal={false} stroke={CHART_COLORS.grid} />
@@ -85,23 +94,27 @@ export function ZoneOverChartCard({ zones, zoneNames, onOpenZoneBins }: ZoneRows
               type="number"
               allowDecimals={false}
               tickFormatter={(value: number) => formatCount(value)}
-              stroke={CHART_COLORS.axis}
+              stroke={CHART_COLORS.axisLine}
+              tick={{ fontSize: 12, fill: CHART_COLORS.axis }}
             />
             <YAxis
               type="category"
               dataKey="label"
-              width={240}
-              tick={{ fontSize: 12, fill: CHART_COLORS.text }}
-              stroke={CHART_COLORS.axis}
+              width={labelWidth}
+              tick={{ fontSize: narrow ? 11 : 12, fill: CHART_COLORS.text, width: labelWidth - 8 }}
+              stroke={CHART_COLORS.axisLine}
             />
             <Tooltip
               formatter={(value) => [`${formatCount(Number(value))}건`, '초과 관측']}
               cursor={{ fill: CHART_COLORS.cursor }}
+              contentStyle={TOOLTIP_CONTENT_STYLE}
             />
             <Bar
               dataKey="over_count"
               name="초과 관측(건)"
               fill={CHART_COLORS.primary}
+              radius={HORIZONTAL_BAR_RADIUS}
+              maxBarSize={BAR_THICKNESS}
               isAnimationActive={false}
               onClick={(_bar, index) => {
                 const row = rows[index];

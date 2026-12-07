@@ -18,6 +18,7 @@ import type { FieldErrors, FormErrorState } from '../../components/form/formErro
 import { ListPagination } from '../../components/ListPagination';
 import { StatusBadge } from '../../components/StatusBadge';
 import { stripLikeServer } from '../../lib/strip';
+import { BinTypeLabel } from '../bins/BinTypeLabel';
 import { formatCount, formatPercent } from '../dashboard/format';
 import { NONE, RESULTS_MESSAGES, UNKNOWN } from './resultLabels';
 import { useActiveResultsQuery, useSearchBinHourlyQuery, useSearchBinLatestQuery } from './resultsApi';
@@ -152,7 +153,9 @@ function LatestTable({ items }: { items: readonly BinLatestItem[] }) {
             <tr key={item.bin_id}>
               <td>{nameWithId(item.zone_name, item.zone_id)}</td>
               <td>{nameWithId(item.bin_name, item.bin_id)}</td>
-              <td>{item.bin_type}</td>
+              <td>
+                <BinTypeLabel type={item.bin_type} />
+              </td>
               <td className="time">{item.measured_at ?? UNKNOWN}</td>
               <td className="time">{item.last_collected_at ?? NONE}</td>
               <td className="num">{item.fill_pct === null ? UNKNOWN : formatPercent(item.fill_pct)}</td>

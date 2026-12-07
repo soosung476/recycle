@@ -20,7 +20,7 @@
 | `data.md` | 결과 업로드·반영, 원본 CSV 적재, CSV·XLSX 읽기·쓰기, `tools/`·`재활용_수거_우선순위/` |
 | `local-env.md` | 로컬 DB·`.env`·초기 데이터 준비, DB 연결·테스트 스키마 문제, CI |
 
-- `readMe.Md`(설치·실행, MariaDB 설정, 최초 관리자 생성, 샘플 CSV 적재, 기능별 API 설명. 제출물, 파일명 대소문자 그대로)는 약 86KB다. 통째로 읽지 말고 `grep -n '^#' readMe.Md`로 절을 찾아 필요한 절만 읽는다.
+- `readMe.Md`(설치·실행, MariaDB 설정, 최초 관리자 생성, 샘플 CSV 적재, 기능별 API 설명. 제출물, 파일명 대소문자 그대로)는 약 100KB다. 통째로 읽지 말고 `grep -n '^#' readMe.Md`로 절을 찾아 필요한 절만 읽는다.
 - `.claude/`, `CLAUDE.md`: Claude 오케스트레이션 설정 (제품 코드 아님)
 
 ## 공통 규칙 (모든 작업)
@@ -42,4 +42,5 @@
 | 타입 검사 | `cd frontend && npx tsc -b` | 백엔드 타입 검사는 명세 범위 밖 |
 | 빌드 | `cd frontend && npm run build` | |
 
-- 위 명령이 GitHub Actions 최소 CI의 범위다(pytest·ruff·tsc·빌드, D9). 백엔드 CI는 `.github/workflows/backend.yml`에 있고, 프런트 CI는 프런트 코드와 함께 추가한다.
+- 위 명령이 GitHub Actions 최소 CI의 범위다(pytest·ruff·tsc·빌드, D9). 백엔드 CI는 `.github/workflows/backend.yml`, 프런트 CI는 `.github/workflows/frontend.yml`(lint·tsc·`npm run api:check`·vitest·build)에 있다.
+- 제출 문서(요구사항·API·테이블 정의서, 아키텍처 구성도)는 `docs/`에 있다. API·스키마·권한을 바꾸면 해당 문서도 함께 고친다.
