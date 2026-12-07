@@ -9,6 +9,22 @@ SYNCBOX에서 집계한 결과(`bin_latest`·`bin_hourly`)를 관리자가 업�
 
 두 서버는 별도 터미널에서 따로 실행합니다. 날짜·시간은 모두 한국시간(KST)입니다.
 
+### 처음 실행 순서
+
+1. 백엔드: [의존성 설치](#1-의존성-설치) → [`.env` 작성](#2-env-작성) → [MariaDB 준비](#3-mariadb-스키마앱-계정-준비) → [마이그레이션](#4-마이그레이션) → [시드·최초 최고관리자 생성](#최초-관리자-생성) → [샘플 CSV 적재](#샘플-csv-적재) → [실행](#5-실행)
+2. 프런트엔드: `frontend/`에서 `npm ci` → `frontend/.env`에 `VITE_API_MOCK=false` → `npm run dev`([프런트엔드](#프런트엔드-react))
+3. 관리자 로그인(http://localhost:5173/admin/login) → 전처리 결과 관리에서 `재활용_수거_우선순위/SYNCBOX_결과/`의 `bin_latest`·`bin_hourly` 파일을 올리고 반영 → 대시보드·수거함 화면 확인
+
+### 제출 문서
+
+| 문서 | 파일 |
+|---|---|
+| 요구사항 정의서 | [docs/요구사항_정의서.md](docs/요구사항_정의서.md) |
+| API 명세서 | [docs/API_명세서.md](docs/API_명세서.md) |
+| 테이블 정의서 | [docs/테이블_정의서.md](docs/테이블_정의서.md) |
+| 아키텍처 구성도 | [docs/아키텍처_구성도.md](docs/아키텍처_구성도.md) |
+| SYNCBOX 결과 CSV | `재활용_수거_우선순위/SYNCBOX_결과/<기간>/bin_latest.csv`·`bin_hourly.csv`(같은 이름의 `.xlsx`는 `tools/csv_to_xlsx.py`로 변환한 업로드용 파일) |
+
 ---
 
 ## 백엔드 (FastAPI)
@@ -474,7 +490,145 @@ backend/
 
 ## 프런트엔드 (React)
 
-이후 작성합니다.
+React 19 + TypeScript + Redux Toolkit(RTK Query) + React Router + Vite 앱입니다. 차트는 Recharts, 글꼴은 Pretendard(npm 번들, 외부 CDN 없음)를 씁니다.
+
+### 사전 요구
+
+- Node.js 24와 npm
+- 실제 API로 쓰려면 위 [백엔드](#백엔드-fastapi)가 http://localhost:8000 에서 실행 중이어야 합니다. 목 API 모드는 백엔드 없이 화면만 띄웁니다.
+
+아래 명령은 모두 `frontend/` 폴더에서 실행합니다.
+
+```bash
+cd frontend
+```
+
+### 1. 의존성 설치
+
+```bash
+npm ci
+```
+
+### 2. 환경 변수(`.env`)
+
+`frontend/.env.example`을 `frontend/.env`로 복사해서 씁니다. 파일이 없으면 아래 기본값을 씁니다.
+
+| 변수 | 기본값 | 설명 |
+|---|---|---|
+| `VITE_API_BASE_URL` | `http://localhost:8000` | API 서버 기본 주소. 경로는 앱이 `/api/v1/…`을 붙입니다. |
+| `VITE_API_MOCK` | (비어 있음 = 목 API 켬) | 개발 서버에서 MSW 목 API를 쓸지 정합니다. **`false`로 두어야 실제 백엔드를 호출합니다.** 프로덕션 빌드에서는 값과 상관없이 항상 꺼집니다. |
+
+실제 백엔드와 함께 시연할 때의 `frontend/.env`:
+
+```bash
+VITE_API_BASE_URL=http://localhost:8000
+VITE_API_MOCK=false
+```
+
+- 브라우저 주소(http://localhost:5173)와 API 주소는 모두 `localhost`로 맞춥니다. `127.0.0.1`과 섞으면 출처가 달라져 CORS·쿠키가 동작하지 않습니다([CORS·쿠키 메모](#cors쿠키-메모)).
+- `VITE_`로 시작하는 값은 빌드 결과에 그대로 들어가므로 비밀값을 넣지 않습니다.
+
+### 3. 실행
+
+```bash
+npm run dev        # http://localhost:5173 (포트가 사용 중이면 다른 포트로 바꾸지 않고 종료)
+```
+
+| 영역 | 첫 주소 | 로그인할 계정 |
+|---|---|---|
+| 사용자 | http://localhost:5173/login | 회원 가입(`/signup`)한 계정 또는 관리자가 등록한 계정(역할 `user`) |
+| 관리자 | http://localhost:5173/admin/login | 최고관리자([최초 관리자 생성](#최초-관리자-생성))와 관리자가 등록·역할을 바꾼 관리자 계정 |
+
+프로덕션 빌드로 확인하려면 `npm run build` 뒤 `npx vite preview --port 5173 --strictPort`로 `dist/`를 띄웁니다(목 API 없음, 항상 실제 백엔드 호출).
+
+### 목 API 모드(백엔드 없이 화면 확인)
+
+`VITE_API_MOCK`을 비워 두고 `npm run dev`를 실행하면 브라우저 안의 MSW 목 API(`src/mocks/`)가 백엔드 계약대로 응답합니다. 데이터는 샘플 CSV(구역 15개·수거함 120개)와 2개 기간을 본뜬 가상 값이며 브라우저 메모리에만 있어, **새로 고침하면 로그인과 변경 내용이 초기화됩니다.**
+
+| 아이디 | 비밀번호 | 역할·용도 |
+|---|---|---|
+| `mock-superadmin` | `mock-admin-pass` | 최고관리자(관리자 로그인) |
+| `mock-midadmin` | `mock-midadmin-pass` | 중간관리자(관리자 로그인) |
+| `mock-admin01` | `mock-admin01-pass` | 일반 관리자(관리자 로그인) |
+| `mock-user01` | `mock-user-pass` | 사용자(담당 구역 `PZ001`·`PZ002`·`PZ005`) |
+| `mock-user02` | `mock-user02-pass` | 사용자(담당 구역 없음) |
+| `mock-temp01` | `mock-temp-pass` | 임시 비밀번호 사용자(로그인 뒤 비밀번호 변경 화면으로 이동) |
+
+목 계정과 비밀번호는 목 API 안에서만 쓰는 예시 값이며 실제 백엔드에는 없습니다.
+
+### 화면
+
+메뉴는 서버가 준 2단계 메뉴(역할·권한에 따라 다름)를 그대로 보여 줍니다. 권한이 없는 메뉴 주소는 403, 없는 주소는 404 화면입니다.
+
+| 영역 | 화면 | 주소 |
+|---|---|---|
+| 공통 | 로그인·회원 가입·임시 비밀번호 변경 | `/login`, `/admin/login`, `/signup`, `/password/change-required` |
+| 사용자 | 홈·대시보드·수거함 목록·상세(점검 요청) | `/`, `/dashboard`, `/bins`, `/bins/:binId` |
+| 사용자 | 내 정보·비밀번호 변경 | `/me`, `/me/password` |
+| 관리자 | 대시보드·수거함 목록·상세 | `/admin/dashboard`, `/admin/bins`, `/admin/bins/:binId` |
+| 관리자 | 조치 요청 관리(목록·상세·상태 변경) | `/admin/requests`, `/admin/requests/:requestId` |
+| 관리자 | 전처리 결과 관리(업로드·검증·반영·오류 행 CSV·현재 결과) | `/admin/results` |
+| 관리자 | 별도 데이터 관리(원본 CSV 조회) | `/admin/raw-data` |
+| 관리자 | 회원 관리(목록·등록·상세·담당 구역·임시 비밀번호) | `/admin/members`, `/admin/members/new`, `/admin/members/:memberId` |
+| 관리자 | 권한·메뉴 관리(역할별 권한·위임·권한 이력·메뉴 설정) | `/admin/permissions?tab=roles·delegations·history·menus` |
+| 관리자 | 내 정보·비밀번호 변경 | `/admin/me`, `/admin/me/password` |
+
+- 화면 폭 768px 이하에서는 한 열로 쌓고, 메뉴는 본문 위 가로 한 줄(좌우로 넘김)로 바뀝니다. 표는 넘치면 표 상자 안에서 가로로 스크롤합니다.
+- 디자인은 Expo 디자인 시스템(흰 바탕·본문 `#171717`·보조 `#60646C`·검정 주 버튼)을 따르고, 경고색은 명세 값 `#B45309`를 씁니다. 상태는 색과 글자·기호(●·▲·?)를 함께 표시합니다.
+
+### 아이콘 출처
+
+수거함 유형을 구분하는 아이콘 2개를 씁니다(U8). 화면에는 아이콘과 유형 이름을 함께 표시합니다.
+
+| 유형 | 아이콘 | 출처·라이선스 | 사용 위치 |
+|---|---|---|---|
+| 종이팩 | `milk`(outline) | [Tabler Icons](https://tabler.io/icons) 3.55.0, MIT | 수거함 목록·상세, 조치 요청 상세, 전처리 결과 관리 '최신 상태 행'의 유형 칸 |
+| 투명페트병 | `bottle`(outline) | [Tabler Icons](https://tabler.io/icons) 3.55.0, MIT | 위와 같음 |
+
+SVG 경로는 `frontend/src/features/bins/BinTypeLabel.tsx`에 옮겨 두었고(패키지 의존성 없음), MIT 라이선스 전문은 `frontend/THIRD_PARTY_NOTICES.md`에 있습니다.
+
+### 테스트·린트·빌드
+
+```bash
+npm run lint       # eslint
+npx tsc -b         # 타입 검사
+npx vitest run     # 단위·화면 테스트(jsdom + Testing Library + MSW)
+npm run build      # tsc -b 후 vite build → dist/ (목 서비스 워커 파일은 빌드 결과에서 지움)
+```
+
+### API 타입(openapi 생성)
+
+API 요청·응답 타입은 백엔드 OpenAPI 문서에서 생성합니다. 커밋한 스냅숏 `frontend/openapi.json`에서 `src/api/generated/schema.ts`를 만들고, 앱 코드는 `src/api/types.ts`의 이름으로 가져다 씁니다. 생성 파일은 직접 고치지 않습니다.
+
+```bash
+npm run api:export   # ../backend에서 uv로 openapi를 읽어 openapi.json 갱신(서버 실행 불필요, uv 필요)
+npm run api:types    # openapi.json → src/api/generated/schema.ts 생성
+npm run api:check    # 생성 결과가 커밋된 schema.ts와 같은지 검사(백엔드·uv 불필요, CI에서 실행)
+```
+
+백엔드 계약을 바꾸면 `api:export` → `api:types` 순서로 실행하고 `openapi.json`과 `schema.ts`를 함께 커밋합니다.
+
+### 프런트엔드 구조
+
+```
+frontend/
+├── openapi.json           # 백엔드 OpenAPI 스냅숏(타입 생성 입력)
+├── scripts/               # api:export·api:types·api:check 스크립트
+└── src/
+    ├── api/               # RTK Query 기본 설정(쿠키 인증·401 갱신·오류 변환), generated/(생성 타입), types.ts
+    ├── app/               # 스토어·앱 루트(세션 복원·로그아웃 동기화)
+    ├── components/        # 공통 레이아웃(헤더·사이드바)·폼·상태 배지·페이지 이동·스피너·오류 안내
+    ├── features/          # 화면별 기능: auth, account, dashboard, bins, requests, results, rawData, members, permissions
+    ├── mocks/             # MSW 목 API(개발 서버·테스트 공용)
+    ├── routes/            # 경로·영역·메뉴 기반 가드
+    ├── pages/             # 홈·403·404·준비 중
+    ├── lib/               # KST 날짜·공백 처리 등 도우미
+    └── styles/global.css  # 디자인 토큰과 전역 스타일
+```
+
+### CI
+
+`.github/workflows/frontend.yml`이 Node 24에서 `npm ci`, `npm run lint`, `npx tsc -b`, `npm run api:check`, `npx vitest run`, `npm run build`를 `frontend/`에서 실행합니다.
 
 ---
 
