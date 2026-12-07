@@ -24,6 +24,7 @@ SYNCBOX에서 집계한 결과(`bin_latest`·`bin_hourly`)를 관리자가 업�
 | 테이블 정의서 | [docs/테이블_정의서.md](docs/테이블_정의서.md) |
 | 아키텍처 구성도 | [docs/아키텍처_구성도.md](docs/아키텍처_구성도.md) |
 | SYNCBOX 결과 CSV | `재활용_수거_우선순위/SYNCBOX_결과/<기간>/bin_latest.csv`·`bin_hourly.csv`(같은 이름의 `.xlsx`는 `tools/csv_to_xlsx.py`로 변환한 업로드용 파일) |
+| SYNCBOX 화면 캡처 | PROJECT Pin 결과 [bin_latest](docs/images/syncbox-pin-bin_latest.png)·[bin_hourly](docs/images/syncbox-pin-bin_hourly.png), [REPORT 대시보드](docs/images/syncbox-report.png). 세 캡처 모두 `2026-11-29_00-12` 기간의 CSV와 같은 결과입니다(120행·306행, 현재 초과 9개, 초과 관측률 8.75%). |
 
 ---
 
