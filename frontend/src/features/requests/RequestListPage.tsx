@@ -5,6 +5,7 @@ import type {
   AdminInspectionRequestItem,
   AdminInspectionRequestListRequest,
   ApiError,
+  MemberRef,
 } from '../../api/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { DelayedSpinner } from '../../components/DelayedSpinner';
@@ -16,7 +17,6 @@ import { INSPECTION_RESULT_LABELS } from '../bins/binLabels';
 import { NO_VALUE, zoneDisplayNames, zoneLabel } from '../dashboard/format';
 import { useAdminZonesQuery } from '../members/membersApi';
 import { RequestListConditionsCard, type RequestListQuery } from './RequestListConditionsCard';
-import { memberLabel } from './requestRules';
 import { useRequestListQuery } from './requestsApi';
 import { REQUESTS_MESSAGES } from './requestsMessages';
 import {
@@ -36,6 +36,15 @@ import { RequestStatusLabel } from './RequestStatusLabel';
 const QUERY_OPTIONS = { refetchOnMountOrArgChange: true } as const;
 
 const COLUMNS = ['요청 시각', '수거함', '구역', '요청자', '상태', '처리 결과', '처리자', '처리 시각'] as const;
+
+/** 목록의 요청자·처리자 칸: 표시 이름 아래에 아이디를 작게 둔다(수거함 칸의 이름·ID와 같은 모양). */
+function MemberCell({ member }: { member: MemberRef }) {
+  return (
+    <>
+      <span>{member.display_name}</span> <span className="member-ref__id">({member.login_id})</span>
+    </>
+  );
+}
 
 function errorOf(error: unknown): ApiError | null {
   return error ? toApiError(error) : null;
@@ -98,13 +107,15 @@ function RequestTable({ requests, zoneNames, onOpenRequest }: RequestTableProps)
                   <span className="bin-link__id">{request.bin_id}</span>
                 </Link>
               </th>
-              <td>{zoneLabel(zoneNames, request)}</td>
-              <td>{memberLabel(request.requester)}</td>
+              <td className="cell-wrap">{zoneLabel(zoneNames, request)}</td>
+              <td>
+                <MemberCell member={request.requester} />
+              </td>
               <td>
                 <RequestStatusLabel status={request.status} />
               </td>
               <td>{request.result ? INSPECTION_RESULT_LABELS[request.result] : NO_VALUE}</td>
-              <td>{request.processed_by ? memberLabel(request.processed_by) : NO_VALUE}</td>
+              <td>{request.processed_by ? <MemberCell member={request.processed_by} /> : NO_VALUE}</td>
               <td className="time">{request.processed_at ?? NO_VALUE}</td>
             </tr>
           ))}

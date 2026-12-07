@@ -10,7 +10,7 @@ interface AuthCardLayoutProps {
   children: ReactNode;
 }
 
-/** 로그인·가입 화면: 연한 초록 배경 가운데 흰 카드, 카드 위에 로고·서비스명·가상 데이터 배지 */
+/** 로그인·가입 화면: 위쪽에 하늘색 그라데이션이 깔린 흰 배경 가운데 흰 카드, 카드 위에 로고·서비스명·가상 데이터 배지 */
 export function AuthCardLayout({
   size,
   variant = 'default',

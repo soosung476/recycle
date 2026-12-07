@@ -179,7 +179,7 @@ function MenuRow({ node, child, onSaved, onNotFound }: MenuRowProps) {
           {node.is_fixed && (
             <>
               {' '}
-              <StatusBadge tone="unknown" label={PERMISSIONS_MESSAGES.fixed} />
+              <StatusBadge tone="neutral" label={PERMISSIONS_MESSAGES.fixed} />
             </>
           )}
           {!node.is_active && (

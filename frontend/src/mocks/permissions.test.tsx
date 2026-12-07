@@ -149,10 +149,10 @@ describe('목 권한을 백엔드 기본 권한에 맞춤(AC-2)', () => {
     expect(await screen.findByText(PASSWORD_CHANGED_MESSAGE)).toHaveAttribute('role', 'status');
   });
 
-  it('(③) --color-muted가 #3F6B4F이고 차트 축 색이 같은 값이다', () => {
+  it('(③) --color-muted가 #60646C(Expo 보조 글자색)이고 차트 축 색이 같은 값이다', () => {
     const muted = /--color-muted:\s*(#[0-9A-Fa-f]{6})\s*;/.exec(globalCss)?.[1];
-    expect(muted?.toUpperCase()).toBe('#3F6B4F');
-    expect(CHART_COLORS.axis.toUpperCase()).toBe('#3F6B4F');
+    expect(muted?.toUpperCase()).toBe('#60646C');
+    expect(CHART_COLORS.axis.toUpperCase()).toBe('#60646C');
     // 미확인 상태 배지는 보조색이다.
     expect(globalCss).toMatch(/\.status-badge--unknown\s*\{[^}]*color:\s*var\(--color-muted\)/);
   });
